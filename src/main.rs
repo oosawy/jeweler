@@ -340,4 +340,9 @@ mod tests {
     fn snapshot_misc_nodes() {
         snapshot_test("misc_nodes.rb");
     }
+
+    #[test]
+    fn snapshot_misc2() {
+        snapshot_test("misc2.rb");
+    }
 }

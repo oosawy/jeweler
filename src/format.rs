@@ -372,15 +372,53 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let call = node.as_call_node().unwrap();
     let name = String::from_utf8_lossy(call.name().as_slice()).into_owned();
 
-    // Operators like +, -, ==, etc. (no call operator, has receiver)
+    // Unary operators: !x, -x, ~x, +x, not x
+    // Detected by: has receiver, no arguments, no call operator
+    if call.receiver().is_some()
+        && call.arguments().is_none()
+        && call.call_operator_loc().is_none()
+    {
+        let receiver = call.receiver().unwrap();
+        let src = node.location().as_slice();
+        if src.starts_with(b"not ") || src.starts_with(b"not(") {
+            return Doc::Concat(vec![
+                Doc::Text("not ".into()),
+                format_node(&receiver, ctx),
+            ]);
+        }
+        let op_str = match name.as_str() {
+            "-@" => "-",
+            "+@" => "+",
+            _ => &name,
+        };
+        // Check if this is truly a prefix operator (operator before receiver in source)
+        if let Some(msg_loc) = call.message_loc() {
+            if msg_loc.start_offset() < receiver.location().start_offset() {
+                return Doc::Concat(vec![
+                    Doc::Text(op_str.into()),
+                    format_node(&receiver, ctx),
+                ]);
+            }
+        }
+        // No message_loc unary (shouldn't happen but fallback)
+        if call.message_loc().is_none() {
+            return Doc::Concat(vec![
+                Doc::Text(op_str.into()),
+                format_node(&receiver, ctx),
+            ]);
+        }
+    }
+
+    // Binary operators: a + b, a == b, etc. (no call operator, has receiver, has arguments)
     if call.call_operator_loc().is_none()
         && call.receiver().is_some()
+        && call.arguments().is_some()
         && call.message_loc().is_some()
     {
         return format_operator_call(&call, &name, ctx);
     }
 
-    // No message_loc means something like `!x` or `~x`
+    // Other no-message-loc fallback
     if call.message_loc().is_none() {
         return Doc::Text(source_text(node));
     }
@@ -563,6 +601,18 @@ fn format_operator_call(call: &ruby_prism::CallNode<'_>, name: &str, ctx: &Forma
 
 fn format_arg_list(args: &[Doc]) -> Doc {
     format_arg_list_with_trailing(args, false)
+}
+
+/// Space-separated list for %w/%i arrays.
+fn format_space_separated_list(args: &[Doc]) -> Doc {
+    let mut parts: Vec<Doc> = Vec::with_capacity(args.len() * 2 - 1);
+    for (i, arg) in args.iter().enumerate() {
+        if i > 0 {
+            parts.push(Doc::Line);
+        }
+        parts.push(arg.clone());
+    }
+    Doc::Concat(parts)
 }
 
 fn format_arg_list_with_trailing(args: &[Doc], trailing_comma: bool) -> Doc {
@@ -1327,8 +1377,16 @@ fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         return Doc::Text(format!("{opening}{closing}"));
     }
 
-    let tc = ctx.config.trailing_comma == TrailingComma::Multiline;
-    let inner = format_arg_list_with_trailing(&elements, tc);
+    // %w, %i, %W, %I: space-separated word/symbol arrays
+    let is_word_array = opening.starts_with("%w") || opening.starts_with("%W")
+        || opening.starts_with("%i") || opening.starts_with("%I");
+
+    let inner = if is_word_array {
+        format_space_separated_list(&elements)
+    } else {
+        let tc = ctx.config.trailing_comma == TrailingComma::Multiline;
+        format_arg_list_with_trailing(&elements, tc)
+    };
     Doc::Concat(vec![
         Doc::Text(opening),
         Doc::Group(Box::new(Doc::Concat(vec![
