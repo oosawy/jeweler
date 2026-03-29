@@ -154,4 +154,9 @@ mod tests {
     fn snapshot_literals() {
         snapshot_test("literals.rb");
     }
+
+    #[test]
+    fn snapshot_and_or() {
+        snapshot_test("and_or.rb");
+    }
 }

@@ -65,6 +65,8 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::InterpolatedStringNode { .. } => format_interpolated_string(node, ctx),
         Node::ParenthesesNode { .. } => format_parentheses(node, ctx),
         Node::RangeNode { .. } => format_range(node, ctx),
+        Node::AndNode { .. } => format_and_or(node, ctx),
+        Node::OrNode { .. } => format_and_or(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -1247,6 +1249,28 @@ fn format_range(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         parts.push(format_node(&right, ctx));
     }
     Doc::Concat(parts)
+}
+
+fn format_and_or(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let (left, right, op) = match node {
+        Node::AndNode { .. } => {
+            let n = node.as_and_node().unwrap();
+            let op = String::from_utf8_lossy(n.operator_loc().as_slice()).into_owned();
+            (n.left(), n.right(), op)
+        }
+        Node::OrNode { .. } => {
+            let n = node.as_or_node().unwrap();
+            let op = String::from_utf8_lossy(n.operator_loc().as_slice()).into_owned();
+            (n.left(), n.right(), op)
+        }
+        _ => unreachable!(),
+    };
+
+    Doc::Concat(vec![
+        format_node(&left, ctx),
+        Doc::Text(format!(" {op} ")),
+        format_node(&right, ctx),
+    ])
 }
 
 fn format_for(node: &Node<'_>, ctx: &FormatContext) -> Doc {
