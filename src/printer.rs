@@ -18,7 +18,7 @@ struct PrintCommand<'a> {
 
 pub fn print(doc: &Doc, config: &Config) -> String {
     let indent_width = config.indent_width;
-    let line_length = config.line_length.unwrap_or(usize::MAX);
+    let line_length = config.line_length.unwrap_or(u32::MAX as usize);
 
     let mut out = String::new();
     let mut pos: usize = 0;
@@ -65,7 +65,8 @@ pub fn print(doc: &Doc, config: &Config) -> String {
                 }
             }
             Doc::BreakParent => {
-                // No-op at print time; forces break via measure_flat
+                // No-op at print time. Forces the enclosing Group into
+                // break mode by returning > line_length in measure_flat.
             }
             Doc::IfBreak { flat, break_ } => {
                 let chosen = if cmd.mode == Mode::Flat { flat } else { break_ };
