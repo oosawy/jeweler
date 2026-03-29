@@ -168,3 +168,160 @@ fn measure_flat(doc: &Doc, start: usize, line_length: usize) -> usize {
 
     pos
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // -----------------------------------------------------------------------
+    // measure_flat unit tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn measure_flat_text() {
+        let doc = Doc::Text("hello".into());
+        assert_eq!(measure_flat(&doc, 0, 120), 5);
+        assert_eq!(measure_flat(&doc, 10, 120), 15);
+    }
+
+    #[test]
+    fn measure_flat_line_counts_as_space() {
+        let doc = Doc::Concat(vec![
+            Doc::Text("a".into()),
+            Doc::Line,
+            Doc::Text("b".into()),
+        ]);
+        assert_eq!(measure_flat(&doc, 0, 120), 3); // "a" + " " + "b"
+    }
+
+    #[test]
+    fn measure_flat_softline_zero_width() {
+        let doc = Doc::Concat(vec![
+            Doc::Text("a".into()),
+            Doc::Softline,
+            Doc::Text("b".into()),
+        ]);
+        assert_eq!(measure_flat(&doc, 0, 120), 2); // "a" + "" + "b"
+    }
+
+    #[test]
+    fn measure_flat_hardline_forces_break() {
+        let doc = Doc::Concat(vec![
+            Doc::Text("a".into()),
+            Doc::Hardline,
+            Doc::Text("b".into()),
+        ]);
+        assert!(measure_flat(&doc, 0, 120) > 120);
+    }
+
+    #[test]
+    fn measure_flat_break_parent_forces_break() {
+        let doc = Doc::Concat(vec![
+            Doc::Text("a".into()),
+            Doc::BreakParent,
+        ]);
+        assert!(measure_flat(&doc, 0, 120) > 120);
+    }
+
+    #[test]
+    fn measure_flat_if_break_uses_flat() {
+        let doc = Doc::IfBreak {
+            flat: Box::new(Doc::Text("".into())),
+            break_: Box::new(Doc::Text(",".into())),
+        };
+        assert_eq!(measure_flat(&doc, 0, 120), 0); // flat branch is empty
+    }
+
+    #[test]
+    fn measure_flat_early_exit() {
+        let doc = Doc::Concat(vec![
+            Doc::Text("x".repeat(50).into()),
+            Doc::Text("y".repeat(50).into()),
+            Doc::Text("z".repeat(50).into()), // should not be reached
+        ]);
+        let result = measure_flat(&doc, 0, 80);
+        assert!(result > 80);
+    }
+
+    // -----------------------------------------------------------------------
+    // line_length boundary tests
+    // -----------------------------------------------------------------------
+
+    fn make_config(line_length: Option<usize>) -> Config {
+        Config {
+            line_length,
+            ..Config::default()
+        }
+    }
+
+    #[test]
+    fn line_length_exact_fit_stays_flat() {
+        // Group content is exactly line_length → stays flat
+        let doc = Doc::Group(Box::new(Doc::Concat(vec![
+            Doc::Text("a".into()),
+            Doc::Line,
+            Doc::Text("b".into()),
+        ])));
+        let output = print(&doc, &make_config(Some(3))); // "a b" = 3
+        assert_eq!(output, "a b\n");
+    }
+
+    #[test]
+    fn line_length_one_over_breaks() {
+        // Group content is line_length+1 → breaks
+        let doc = Doc::Group(Box::new(Doc::Concat(vec![
+            Doc::Text("ab".into()),
+            Doc::Line,
+            Doc::Text("cd".into()),
+        ])));
+        let output = print(&doc, &make_config(Some(4))); // "ab cd" = 5 > 4
+        assert_eq!(output, "ab\ncd\n");
+    }
+
+    #[test]
+    fn line_length_none_never_breaks() {
+        let doc = Doc::Group(Box::new(Doc::Concat(vec![
+            Doc::Text("a".repeat(200).into()),
+            Doc::Line,
+            Doc::Text("b".into()),
+        ])));
+        let output = print(&doc, &make_config(None));
+        assert_eq!(output.lines().count(), 1);
+    }
+
+    #[test]
+    fn line_length_with_indent() {
+        // At indent level 1 (2 spaces), content "abcde" = 5+2 = 7 > 6
+        let doc = Doc::Indent(Box::new(Doc::Concat(vec![
+            Doc::Hardline,
+            Doc::Group(Box::new(Doc::Concat(vec![
+                Doc::Text("abc".into()),
+                Doc::Line,
+                Doc::Text("de".into()),
+            ]))),
+        ])));
+        let config = make_config(Some(8)); // "  abc de" = 8, fits
+        let output = print(&doc, &config);
+        assert_eq!(output, "\n  abc de\n");
+
+        let config = make_config(Some(7)); // "  abc de" = 8 > 7, breaks
+        let output = print(&doc, &config);
+        assert_eq!(output, "\n  abc\n  de\n");
+    }
+
+    #[test]
+    fn line_length_cjk_width() {
+        // "あ" is 2 display width
+        let doc = Doc::Group(Box::new(Doc::Concat(vec![
+            Doc::Text("あ".into()),
+            Doc::Line,
+            Doc::Text("い".into()),
+        ])));
+        // flat: "あ い" = 2+1+2 = 5
+        let output = print(&doc, &make_config(Some(5)));
+        assert_eq!(output, "あ い\n");
+
+        let output = print(&doc, &make_config(Some(4)));
+        assert_eq!(output, "あ\nい\n");
+    }
+}
