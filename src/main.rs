@@ -119,4 +119,9 @@ mod tests {
     fn snapshot_while_until() {
         snapshot_test("while_until.rb");
     }
+
+    #[test]
+    fn snapshot_for() {
+        snapshot_test("for.rb");
+    }
 }

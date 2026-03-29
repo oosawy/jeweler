@@ -56,6 +56,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::UnlessNode { .. } => format_unless(node, ctx),
         Node::WhileNode { .. } => format_while(node, ctx),
         Node::UntilNode { .. } => format_until(node, ctx),
+        Node::ForNode { .. } => format_for(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -1012,6 +1013,33 @@ fn format_until(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .do_keyword_loc()
             .map(|l| l.end_offset())
             .unwrap_or_else(|| u.predicate().location().end_offset());
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    parts.push(Doc::Hardline);
+    parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_for(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let f = node.as_for_node().unwrap();
+    let index = source_text(&f.index());
+    let collection = format_node(&f.collection(), ctx);
+
+    let mut parts = vec![
+        Doc::Text(format!("for {index} in ")),
+        collection,
+    ];
+
+    if let Some(stmts) = f.statements() {
+        let header_end = f
+            .do_keyword_loc()
+            .map(|l| l.end_offset())
+            .unwrap_or_else(|| f.collection().location().end_offset());
         let mut body_parts = Vec::new();
         emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
         body_parts.push(format_node(&stmts.as_node(), ctx));
