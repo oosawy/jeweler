@@ -268,21 +268,29 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         return Doc::Text(source_text(node));
     }
 
+    // Method chain: collect chain segments and wrap in Group
+    if call.call_operator_loc().is_some() && call.receiver().is_some() {
+        return format_method_chain(node, ctx);
+    }
+
     let mut parts: Vec<Doc> = Vec::new();
 
-    // receiver.method or method
     if let Some(receiver) = call.receiver() {
         parts.push(format_node(&receiver, ctx));
-        let op = call
-            .call_operator_loc()
-            .map(|loc| String::from_utf8_lossy(loc.as_slice()).into_owned())
-            .unwrap_or_else(|| ".".into());
-        parts.push(Doc::Text(op));
     }
 
     parts.push(Doc::Text(name));
+    format_call_args_and_block(&call, &mut parts, ctx);
 
-    // Arguments
+    Doc::Concat(parts)
+}
+
+/// Append arguments (with parens or space-separated) and block to parts.
+fn format_call_args_and_block(
+    call: &ruby_prism::CallNode<'_>,
+    parts: &mut Vec<Doc>,
+    ctx: &FormatContext,
+) {
     if let Some(args) = call.arguments() {
         let has_parens = call.opening_loc().is_some();
         let arg_docs: Vec<Doc> = args
@@ -298,17 +306,91 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
         }
     } else if call.opening_loc().is_some() {
-        // Empty parens: foo()
         parts.push(Doc::Text("()".into()));
     }
 
-    // Block
     if let Some(block) = call.block() {
         parts.push(Doc::Text(" ".into()));
         parts.push(format_block(&block, ctx));
     }
+}
 
-    Doc::Concat(parts)
+/// Collect a method chain (a.b.c.d) and format with Group so it can break.
+fn format_method_chain(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    struct ChainSegment {
+        op: String,
+        name: String,
+        call_doc: Vec<Doc>,
+    }
+
+    // Walk the chain recursively, collecting segments deepest-first
+    fn collect_chain<'a>(
+        node: &Node<'a>,
+        segments: &mut Vec<ChainSegment>,
+        ctx: &FormatContext,
+    ) -> Doc {
+        let Some(call) = node.as_call_node() else {
+            return format_node(node, ctx);
+        };
+        if call.call_operator_loc().is_none() || call.receiver().is_none() {
+            return format_node(node, ctx);
+        }
+
+        let op = call
+            .call_operator_loc()
+            .map(|loc| String::from_utf8_lossy(loc.as_slice()).into_owned())
+            .unwrap_or_else(|| ".".into());
+        let name = String::from_utf8_lossy(call.name().as_slice()).into_owned();
+
+        let mut call_doc = Vec::new();
+        format_call_args_and_block(&call, &mut call_doc, ctx);
+
+        let receiver = call.receiver().unwrap();
+        let receiver_doc = collect_chain(&receiver, segments, ctx);
+
+        segments.push(ChainSegment {
+            op,
+            name,
+            call_doc,
+        });
+
+        receiver_doc
+    }
+
+    let mut segments: Vec<ChainSegment> = Vec::new();
+    let receiver_doc = collect_chain(node, &mut segments, ctx);
+
+    // Build: receiver.method1(args) \n .method2(args) ...
+    let mut chain_parts: Vec<Doc> = Vec::new();
+
+    // Single call: no grouping needed
+    if segments.len() == 1 {
+        let seg = &segments[0];
+        let mut parts = vec![receiver_doc];
+        parts.push(Doc::Text(seg.op.clone()));
+        parts.push(Doc::Text(seg.name.clone()));
+        parts.extend(seg.call_doc.clone());
+        return Doc::Concat(parts);
+    }
+
+    // First segment stays inline with receiver
+    let first = &segments[0];
+    let mut receiver_parts = vec![receiver_doc];
+    receiver_parts.push(Doc::Text(first.op.clone()));
+    receiver_parts.push(Doc::Text(first.name.clone()));
+    receiver_parts.extend(first.call_doc.clone());
+
+    for seg in &segments[1..] {
+        chain_parts.push(Doc::Softline);
+        chain_parts.push(Doc::Text(seg.op.clone()));
+        chain_parts.push(Doc::Text(seg.name.clone()));
+        chain_parts.extend(seg.call_doc.clone());
+    }
+
+    Doc::Concat(vec![
+        Doc::Concat(receiver_parts),
+        Doc::Group(Box::new(Doc::Indent(Box::new(Doc::Concat(chain_parts))))),
+    ])
 }
 
 fn format_operator_call(call: &ruby_prism::CallNode<'_>, name: &str, ctx: &FormatContext) -> Doc {

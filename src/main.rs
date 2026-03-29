@@ -89,4 +89,9 @@ mod tests {
     fn snapshot_ternary() {
         snapshot_test("ternary.rb");
     }
+
+    #[test]
+    fn snapshot_method_chain() {
+        snapshot_test("method_chain.rb");
+    }
 }
