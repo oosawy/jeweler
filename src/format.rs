@@ -1,6 +1,8 @@
 use ruby_prism::Node;
 
-use crate::config::{Config, FrozenStringLiteral, HashBraces, HashSyntax, MethodChainDotStyle};
+use crate::config::{
+    BlockDelimiters, Config, FrozenStringLiteral, HashBraces, HashSyntax, MethodChainDotStyle,
+};
 use crate::ir::Doc;
 
 pub struct CommentInfo {
@@ -400,7 +402,7 @@ fn format_call_args_and_block(
 
     if let Some(block) = call.block() {
         parts.push(Doc::Text(" ".into()));
-        parts.push(format_block(&block, ctx));
+        parts.push(format_node(&block, ctx));
     }
 }
 
@@ -816,19 +818,34 @@ fn format_in(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
 fn format_block(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let block = node.as_block_node().unwrap();
-    let opening = String::from_utf8_lossy(block.opening_loc().as_slice()).into_owned();
-    let closing = String::from_utf8_lossy(block.closing_loc().as_slice()).into_owned();
-    let is_do_end = opening == "do";
+    let original_opening = String::from_utf8_lossy(block.opening_loc().as_slice()).into_owned();
+    let original_is_do_end = original_opening == "do";
+
+    // Determine if we should use do...end or braces
+    let use_do_end = match ctx.config.block_delimiters {
+        BlockDelimiters::Preserve => original_is_do_end,
+        BlockDelimiters::Semantic => {
+            // Multi-statement or no body → do...end; single expression → braces
+            match block.body() {
+                None => original_is_do_end,
+                Some(ref body) => {
+                    if let Some(stmts) = body.as_statements_node() {
+                        stmts.body().len() > 1
+                    } else {
+                        true
+                    }
+                }
+            }
+        }
+    };
 
     let mut parts = Vec::new();
-    parts.push(Doc::Text(opening));
 
-    // Block parameters: |x, y|
-    if let Some(params) = block.parameters() {
-        parts.push(Doc::Text(format!(" {}", source_text(&params))));
-    }
-
-    if is_do_end {
+    if use_do_end {
+        parts.push(Doc::Text("do".into()));
+        if let Some(params) = block.parameters() {
+            parts.push(Doc::Text(format!(" {}", source_text(&params))));
+        }
         let header_end = block
             .parameters()
             .map(|p| p.location().end_offset())
@@ -836,15 +853,18 @@ fn format_block(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         let end_kw_start = block.closing_loc().start_offset();
         format_body(&mut parts, block.body(), header_end, end_kw_start, ctx);
         parts.push(Doc::Hardline);
-        parts.push(Doc::Text(closing));
+        parts.push(Doc::Text("end".into()));
     } else {
-        // Brace block: { ... }
+        parts.push(Doc::Text("{".into()));
+        if let Some(params) = block.parameters() {
+            parts.push(Doc::Text(format!(" {}", source_text(&params))));
+        }
         if let Some(body) = block.body() {
             parts.push(Doc::Text(" ".into()));
             parts.push(format_node(&body, ctx));
             parts.push(Doc::Text(" ".into()));
         }
-        parts.push(Doc::Text(closing));
+        parts.push(Doc::Text("}".into()));
     }
 
     Doc::Concat(parts)
