@@ -64,6 +64,14 @@ pub fn print(doc: &Doc, config: &Config) -> String {
                     pos = spaces;
                 }
             }
+            Doc::IfBreak { flat, break_ } => {
+                let chosen = if cmd.mode == Mode::Flat { flat } else { break_ };
+                cmds.push(PrintCommand {
+                    indent: cmd.indent,
+                    mode: cmd.mode,
+                    doc: chosen,
+                });
+            }
             Doc::Group(inner) => {
                 let flat_len = measure_flat(inner, pos, line_length);
                 let mode = if flat_len <= line_length {
@@ -133,6 +141,10 @@ fn measure_flat(doc: &Doc, start: usize, line_length: usize) -> usize {
             }
             Doc::Hardline => {
                 return line_length + 1;
+            }
+            Doc::IfBreak { flat, .. } => {
+                // In measure_flat, we're always measuring flat mode
+                stack.push(flat);
             }
             Doc::Group(inner) | Doc::Indent(inner) => {
                 stack.push(inner);

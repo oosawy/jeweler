@@ -2,6 +2,7 @@ use ruby_prism::Node;
 
 use crate::config::{
     BlockDelimiters, Config, FrozenStringLiteral, HashBraces, HashSyntax, MethodChainDotStyle,
+    TrailingComma,
 };
 use crate::ir::Doc;
 
@@ -391,7 +392,7 @@ fn format_call_args_and_block(
             .collect();
 
         if has_parens {
-            parts.push(format_paren_args(&arg_docs));
+            parts.push(format_paren_args(&arg_docs, ctx));
         } else {
             parts.push(Doc::Text(" ".into()));
             parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
@@ -512,6 +513,10 @@ fn format_operator_call(call: &ruby_prism::CallNode<'_>, name: &str, ctx: &Forma
 }
 
 fn format_arg_list(args: &[Doc]) -> Doc {
+    format_arg_list_with_trailing(args, false)
+}
+
+fn format_arg_list_with_trailing(args: &[Doc], trailing_comma: bool) -> Doc {
     if args.is_empty() {
         return Doc::Concat(vec![]);
     }
@@ -523,12 +528,19 @@ fn format_arg_list(args: &[Doc]) -> Doc {
         }
         parts.push(arg.clone());
     }
+    if trailing_comma {
+        parts.push(Doc::IfBreak {
+            flat: Box::new(Doc::Concat(vec![])),
+            break_: Box::new(Doc::Text(",".into())),
+        });
+    }
     Doc::Concat(parts)
 }
 
 /// Format parenthesized arguments: `(arg1, arg2)` or multi-line with indentation.
-fn format_paren_args(arg_docs: &[Doc]) -> Doc {
-    let inner = format_arg_list(arg_docs);
+fn format_paren_args(arg_docs: &[Doc], ctx: &FormatContext) -> Doc {
+    let tc = ctx.config.trailing_comma == TrailingComma::Multiline;
+    let inner = format_arg_list_with_trailing(arg_docs, tc);
     Doc::Group(Box::new(Doc::Concat(vec![
         Doc::Text("(".into()),
         Doc::Indent(Box::new(Doc::Concat(vec![Doc::Softline, inner]))),
@@ -1251,7 +1263,8 @@ fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         return Doc::Text(format!("{opening}{closing}"));
     }
 
-    let inner = format_arg_list(&elements);
+    let tc = ctx.config.trailing_comma == TrailingComma::Multiline;
+    let inner = format_arg_list_with_trailing(&elements, tc);
     Doc::Concat(vec![
         Doc::Text(opening),
         Doc::Group(Box::new(Doc::Concat(vec![
@@ -1273,7 +1286,8 @@ fn format_hash(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         return Doc::Text("{}".into());
     }
 
-    let inner = format_arg_list(&elements);
+    let tc = ctx.config.trailing_comma == TrailingComma::Multiline;
+    let inner = format_arg_list_with_trailing(&elements, tc);
     let space = ctx.config.hash_braces == HashBraces::Space;
     let sep = if space { Doc::Line } else { Doc::Softline };
     Doc::Concat(vec![

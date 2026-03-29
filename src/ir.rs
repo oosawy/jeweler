@@ -6,6 +6,11 @@ pub enum Doc {
     Line,
     /// In flat mode: nothing. In break mode: newline + indent.
     Softline,
+    /// In flat mode: flat_doc. In break mode: break_doc.
+    IfBreak {
+        flat: Box<Doc>,
+        break_: Box<Doc>,
+    },
     Group(Box<Doc>),
     Indent(Box<Doc>),
     Concat(Vec<Doc>),
