@@ -1,3 +1,5 @@
+use unicode_width::UnicodeWidthStr;
+
 use crate::config::Config;
 use crate::ir::Doc;
 
@@ -30,7 +32,7 @@ pub fn print(doc: &Doc, config: &Config) -> String {
         match cmd.doc {
             Doc::Text(s) => {
                 out.push_str(s);
-                pos += s.len();
+                pos += s.width();
             }
             Doc::Hardline => {
                 out.push('\n');
@@ -136,7 +138,7 @@ fn measure_flat(doc: &Doc, start: usize, line_length: usize) -> usize {
     while let Some(d) = stack.pop() {
         match d {
             Doc::Text(s) => {
-                pos += s.len();
+                pos += s.width();
                 if pos > line_length {
                     return pos;
                 }
