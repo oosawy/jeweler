@@ -99,4 +99,9 @@ mod tests {
     fn snapshot_module() {
         snapshot_test("module.rb");
     }
+
+    #[test]
+    fn snapshot_singleton_class() {
+        snapshot_test("singleton_class.rb");
+    }
 }

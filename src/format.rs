@@ -40,6 +40,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         }
         Node::ClassNode { .. } => format_class(node, ctx),
         Node::ModuleNode { .. } => format_module(node, ctx),
+        Node::SingletonClassNode { .. } => format_singleton_class(node, ctx),
         Node::DefNode { .. } => format_def(node, ctx),
         Node::CallNode { .. } => format_call(node, ctx),
         Node::BlockNode { .. } => format_block(node, ctx),
@@ -190,6 +191,20 @@ fn format_class(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
     let mut parts = vec![Doc::Text(header)];
     format_body(&mut parts, class.body(), header_end, end_kw_start, ctx);
+    parts.push(Doc::Hardline);
+    parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_singleton_class(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let sc = node.as_singleton_class_node().unwrap();
+    let expr = source_text(&sc.expression());
+    let header_end = sc.expression().location().end_offset();
+    let end_kw_start = sc.end_keyword_loc().start_offset();
+
+    let mut parts = vec![Doc::Text(format!("class << {expr}"))];
+    format_body(&mut parts, sc.body(), header_end, end_kw_start, ctx);
     parts.push(Doc::Hardline);
     parts.push(Doc::Text("end".into()));
 
