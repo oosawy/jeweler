@@ -43,6 +43,9 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::SingletonClassNode { .. } => format_singleton_class(node, ctx),
         Node::DefNode { .. } => format_def(node, ctx),
         Node::CallNode { .. } => format_call(node, ctx),
+        Node::BeginNode { .. } => format_begin(node, ctx),
+        Node::RescueNode { .. } => format_rescue(node, ctx),
+        Node::EnsureNode { .. } => format_ensure(node, ctx),
         Node::BlockNode { .. } => format_block(node, ctx),
         Node::CaseNode { .. } => format_case(node, ctx),
         Node::CaseMatchNode { .. } => format_case_match(node, ctx),
@@ -540,6 +543,137 @@ fn format_when(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .unwrap_or_else(|| when.conditions().last().unwrap().location().end_offset());
         let mut body_parts = Vec::new();
         emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    Doc::Concat(parts)
+}
+
+fn format_begin(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let begin = node.as_begin_node().unwrap();
+    let mut parts = Vec::new();
+
+    let has_begin_kw = begin.begin_keyword_loc().is_some();
+    if has_begin_kw {
+        parts.push(Doc::Text("begin".into()));
+    }
+
+    let mut last_end = begin
+        .begin_keyword_loc()
+        .map(|l| l.end_offset())
+        .unwrap_or_else(|| node.location().start_offset());
+
+    if let Some(stmts) = begin.statements() {
+        if has_begin_kw {
+            let mut body_parts = Vec::new();
+            emit_gap(&mut body_parts, last_end, stmts.location().start_offset(), ctx);
+            body_parts.push(format_node(&stmts.as_node(), ctx));
+            parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+        } else {
+            parts.push(format_node(&stmts.as_node(), ctx));
+        }
+        last_end = stmts.location().end_offset();
+    }
+
+    if let Some(rescue) = begin.rescue_clause() {
+        emit_gap(&mut parts, last_end, rescue.keyword_loc().start_offset(), ctx);
+        parts.push(format_rescue(&rescue.as_node(), ctx));
+        last_end = rescue.location().end_offset();
+    }
+
+    if let Some(else_clause) = begin.else_clause() {
+        emit_gap(&mut parts, last_end, else_clause.else_keyword_loc().start_offset(), ctx);
+        parts.push(Doc::Text("else".into()));
+        if let Some(stmts) = else_clause.statements() {
+            let else_kw_end = else_clause.else_keyword_loc().end_offset();
+            let mut body_parts = Vec::new();
+            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            body_parts.push(format_node(&stmts.as_node(), ctx));
+            parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+        }
+        last_end = else_clause
+            .statements()
+            .map(|s| s.location().end_offset())
+            .unwrap_or_else(|| else_clause.else_keyword_loc().end_offset());
+    }
+
+    if let Some(ensure) = begin.ensure_clause() {
+        emit_gap(&mut parts, last_end, ensure.ensure_keyword_loc().start_offset(), ctx);
+        parts.push(format_ensure(&ensure.as_node(), ctx));
+        last_end = ensure
+            .statements()
+            .map(|s| s.location().end_offset())
+            .unwrap_or_else(|| ensure.ensure_keyword_loc().end_offset());
+    }
+
+    if let Some(end_kw) = begin.end_keyword_loc() {
+        emit_gap(&mut parts, last_end, end_kw.start_offset(), ctx);
+        parts.push(Doc::Text("end".into()));
+    }
+
+    Doc::Concat(parts)
+}
+
+fn format_rescue(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let rescue = node.as_rescue_node().unwrap();
+    let mut parts = Vec::new();
+
+    parts.push(Doc::Text("rescue".into()));
+
+    let exceptions: Vec<Doc> = rescue.exceptions().iter().map(|e| format_node(&e, ctx)).collect();
+    if !exceptions.is_empty() {
+        parts.push(Doc::Text(" ".into()));
+        for (i, exc) in exceptions.into_iter().enumerate() {
+            if i > 0 {
+                parts.push(Doc::Text(", ".into()));
+            }
+            parts.push(exc);
+        }
+    }
+
+    if let Some(reference) = rescue.reference() {
+        parts.push(Doc::Text(" => ".into()));
+        parts.push(format_node(&reference, ctx));
+    }
+
+    if let Some(stmts) = rescue.statements() {
+        let header_end = rescue
+            .then_keyword_loc()
+            .map(|l| l.end_offset())
+            .or_else(|| rescue.reference().map(|r| r.location().end_offset()))
+            .unwrap_or_else(|| {
+                rescue.exceptions().last()
+                    .map(|e| e.location().end_offset())
+                    .unwrap_or_else(|| rescue.keyword_loc().end_offset())
+            });
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    // Chain: rescue A => e; rescue B => e2
+    if let Some(subsequent) = rescue.subsequent() {
+        let last_end = rescue
+            .statements()
+            .map(|s| s.location().end_offset())
+            .unwrap_or_else(|| rescue.keyword_loc().end_offset());
+        emit_gap(&mut parts, last_end, subsequent.keyword_loc().start_offset(), ctx);
+        parts.push(format_rescue(&subsequent.as_node(), ctx));
+    }
+
+    Doc::Concat(parts)
+}
+
+fn format_ensure(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let ensure = node.as_ensure_node().unwrap();
+    let mut parts = vec![Doc::Text("ensure".into())];
+
+    if let Some(stmts) = ensure.statements() {
+        let kw_end = ensure.ensure_keyword_loc().end_offset();
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, kw_end, stmts.location().start_offset(), ctx);
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }

@@ -109,4 +109,9 @@ mod tests {
     fn snapshot_case_in() {
         snapshot_test("case_in.rb");
     }
+
+    #[test]
+    fn snapshot_begin_rescue() {
+        snapshot_test("begin_rescue.rb");
+    }
 }
