@@ -46,6 +46,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::WhenNode { .. } => format_when(node, ctx),
         Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
         Node::IfNode { .. } => format_if(node, ctx),
+        Node::UnlessNode { .. } => format_unless(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -540,6 +541,52 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
     parts.push(Doc::Hardline);
     parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_unless(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let unless = node.as_unless_node().unwrap();
+    let predicate = format_node(&unless.predicate(), ctx);
+
+    let mut parts = vec![Doc::Text("unless ".into()), predicate];
+
+    if let Some(stmts) = unless.statements() {
+        let gap_start = unless
+            .then_keyword_loc()
+            .map(|l| l.end_offset())
+            .unwrap_or_else(|| unless.predicate().location().end_offset());
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, gap_start, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    if let Some(else_clause) = unless.else_clause() {
+        let gap_from = unless
+            .statements()
+            .map(|s| s.location().end_offset())
+            .unwrap_or_else(|| unless.predicate().location().end_offset());
+        emit_gap(
+            &mut parts,
+            gap_from,
+            else_clause.else_keyword_loc().start_offset(),
+            ctx,
+        );
+        parts.push(Doc::Text("else".into()));
+        if let Some(stmts) = else_clause.statements() {
+            let else_kw_end = else_clause.else_keyword_loc().end_offset();
+            let mut body_parts = Vec::new();
+            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            body_parts.push(format_node(&stmts.as_node(), ctx));
+            parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+        }
+    }
+
+    if unless.end_keyword_loc().is_some() {
+        parts.push(Doc::Hardline);
+        parts.push(Doc::Text("end".into()));
+    }
 
     Doc::Concat(parts)
 }

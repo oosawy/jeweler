@@ -79,4 +79,9 @@ mod tests {
     fn snapshot_case_when() {
         snapshot_test("case_when.rb");
     }
+
+    #[test]
+    fn snapshot_unless() {
+        snapshot_test("unless.rb");
+    }
 }
