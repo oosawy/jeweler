@@ -129,4 +129,9 @@ mod tests {
     fn snapshot_lambda() {
         snapshot_test("lambda.rb");
     }
+
+    #[test]
+    fn snapshot_ivar_write() {
+        snapshot_test("ivar_write.rb");
+    }
 }

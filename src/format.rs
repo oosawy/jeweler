@@ -52,6 +52,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::WhenNode { .. } => format_when(node, ctx),
         Node::InNode { .. } => format_in(node, ctx),
         Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
+        Node::InstanceVariableWriteNode { .. } => format_instance_variable_write(node, ctx),
         Node::IfNode { .. } => format_if(node, ctx),
         Node::UnlessNode { .. } => format_unless(node, ctx),
         Node::WhileNode { .. } => format_while(node, ctx),
@@ -793,6 +794,14 @@ fn format_block(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
 fn format_local_variable_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let write = node.as_local_variable_write_node().unwrap();
+    let name = String::from_utf8_lossy(write.name().as_slice()).into_owned();
+    let value = format_node(&write.value(), ctx);
+
+    Doc::Concat(vec![Doc::Text(format!("{name} = ")), value])
+}
+
+fn format_instance_variable_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let write = node.as_instance_variable_write_node().unwrap();
     let name = String::from_utf8_lossy(write.name().as_slice()).into_owned();
     let value = format_node(&write.value(), ctx);
 
