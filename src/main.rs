@@ -3,7 +3,8 @@ mod format;
 mod ir;
 mod printer;
 
-use std::fs;
+use std::io::{self, Read};
+use std::{fs, process};
 
 use config::Config;
 
@@ -29,31 +30,168 @@ fn format_source(source: &[u8], config: &Config) -> String {
     printer::print(&doc, config)
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+#[derive(Default)]
+struct Opts {
+    write: bool,
+    check: bool,
+    config_str: Option<String>,
+    files: Vec<String>,
+}
 
-    let (config, path) = if args.len() >= 3 && args[0] == "-C" {
-        let config = Config::parse(&args[1]).unwrap_or_else(|e| {
-            eprintln!("bad -C value: {e}");
-            std::process::exit(1);
-        });
-        (config, &args[2])
-    } else if args.len() == 1 {
-        (Config::default(), &args[0])
-    } else {
-        eprintln!("Usage: jeweler [-C config] <file.rb>");
-        std::process::exit(1);
-    };
+fn parse_args() -> Opts {
+    let mut opts = Opts::default();
+    let mut args = std::env::args().skip(1);
 
-    let source = fs::read(path).expect("Failed to read file");
-
-    let parsed = ruby_prism::parse(&source);
-    for error in parsed.errors() {
-        eprintln!("Parse error: {}", error.message());
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--write" | "-w" => opts.write = true,
+            "--check" | "-c" => opts.check = true,
+            "-C" => {
+                opts.config_str = Some(args.next().unwrap_or_else(|| {
+                    eprintln!("error: -C requires a value");
+                    process::exit(1);
+                }));
+            }
+            "--help" | "-h" => {
+                eprintln!("Usage: jeweler [options] [files...]");
+                eprintln!();
+                eprintln!("Options:");
+                eprintln!("  -w, --write    Write formatted output back to files");
+                eprintln!("  -c, --check    Exit with 1 if any file would change (CI mode)");
+                eprintln!("  -C <config>    Config string: [preset,]key=value,...");
+                eprintln!("  -h, --help     Show this help");
+                eprintln!();
+                eprintln!("Files:");
+                eprintln!("  -              Read from stdin, write to stdout");
+                eprintln!("  *.rb           Ruby files (glob patterns supported)");
+                eprintln!();
+                eprintln!("Config file: .jeweler.toml (searched from cwd upward)");
+                process::exit(0);
+            }
+            _ => opts.files.push(arg),
+        }
     }
 
-    let output = format_source(&source, &config);
-    print!("{output}");
+    if opts.files.is_empty() {
+        eprintln!("error: no files specified (use - for stdin)");
+        process::exit(1);
+    }
+
+    opts
+}
+
+fn resolve_config(opts: &Opts) -> Config {
+    if let Some(ref s) = opts.config_str {
+        Config::parse(s).unwrap_or_else(|e| {
+            eprintln!("error: bad -C value: {e}");
+            process::exit(1);
+        })
+    } else {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
+        Config::load(&cwd)
+    }
+}
+
+fn expand_globs(patterns: &[String]) -> Vec<String> {
+    let mut paths = Vec::new();
+    for pattern in patterns {
+        if pattern == "-" {
+            paths.push("-".to_string());
+            continue;
+        }
+        match glob::glob(pattern) {
+            Ok(entries) => {
+                let mut matched = false;
+                for entry in entries {
+                    match entry {
+                        Ok(path) => {
+                            paths.push(path.to_string_lossy().into_owned());
+                            matched = true;
+                        }
+                        Err(e) => eprintln!("error: glob: {e}"),
+                    }
+                }
+                if !matched {
+                    // Not a glob, treat as literal path
+                    paths.push(pattern.clone());
+                }
+            }
+            Err(e) => {
+                eprintln!("error: bad pattern {pattern}: {e}");
+                paths.push(pattern.clone());
+            }
+        }
+    }
+    paths
+}
+
+fn main() {
+    let opts = parse_args();
+    let config = resolve_config(&opts);
+    let files = expand_globs(&opts.files);
+
+    let mut any_changed = false;
+    let mut any_error = false;
+
+    for file in &files {
+        if file == "-" {
+            // stdin mode
+            let mut source = Vec::new();
+            if let Err(e) = io::stdin().read_to_end(&mut source) {
+                eprintln!("error: stdin: {e}");
+                any_error = true;
+                continue;
+            }
+            let output = format_source(&source, &config);
+
+            if opts.check {
+                if output.as_bytes() != source {
+                    any_changed = true;
+                    eprintln!("<stdin>: would reformat");
+                }
+            } else {
+                print!("{output}");
+            }
+            continue;
+        }
+
+        let source = match fs::read(file) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("error: {file}: {e}");
+                any_error = true;
+                continue;
+            }
+        };
+
+        let output = format_source(&source, &config);
+
+        if opts.check {
+            if output.as_bytes() != source {
+                any_changed = true;
+                eprintln!("{file}: would reformat");
+            }
+            continue;
+        }
+
+        if opts.write {
+            if output.as_bytes() != source {
+                if let Err(e) = fs::write(file, &output) {
+                    eprintln!("error: {file}: {e}");
+                    any_error = true;
+                }
+            }
+        } else {
+            print!("{output}");
+        }
+    }
+
+    if any_error {
+        process::exit(2);
+    }
+    if opts.check && any_changed {
+        process::exit(1);
+    }
 }
 
 #[cfg(test)]
@@ -74,7 +212,6 @@ mod tests {
         let output = format_source(&input, &config);
         assert_eq!(output, expected, "snapshot mismatch for {fixture}");
 
-        // Idempotency: formatting the output again should produce the same result
         let output2 = format_source(output.as_bytes(), &config);
         assert_eq!(output2, output, "idempotency failure for {fixture}");
     }

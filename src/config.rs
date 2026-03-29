@@ -1,3 +1,7 @@
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct Config {
@@ -33,115 +37,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Parse a config string: `[preset,]key=value,...`
-    ///
-    /// Examples:
-    ///   `rubocop`
-    ///   `standard,string_quotes=single,line_length=80`
-    ///   `line_length=none,trailing_comma=multiline`
-    pub fn parse(s: &str) -> Result<Self, String> {
-        let parts: Vec<&str> = s.split(',').collect();
-        if parts.is_empty() {
-            return Ok(Self::default());
-        }
-
-        let (mut config, start) = match parts[0] {
-            "rubocop" => (Self::rubocop(), 1),
-            "standard" => (Self::standard(), 1),
-            _ if parts[0].contains('=') => (Self::default(), 0),
-            other => return Err(format!("unknown preset: {other}")),
-        };
-
-        for &part in &parts[start..] {
-            let (key, val) = part
-                .split_once('=')
-                .ok_or_else(|| format!("expected key=value: {part}"))?;
-            match key {
-                "indent_width" => {
-                    config.indent_width =
-                        val.parse().map_err(|_| format!("bad indent_width: {val}"))?;
-                }
-                "argument_alignment" => {
-                    config.argument_alignment = match val {
-                        "fixed" => ArgumentAlignment::Fixed,
-                        "aligned" => ArgumentAlignment::Aligned,
-                        _ => return Err(format!("bad argument_alignment: {val}")),
-                    };
-                }
-                "method_chain" => {
-                    config.method_chain = match val {
-                        "indented" => MethodChainStyle::Indented,
-                        "aligned" => MethodChainStyle::Aligned,
-                        _ => return Err(format!("bad method_chain: {val}")),
-                    };
-                }
-                "method_chain_dot" => {
-                    config.method_chain_dot = match val {
-                        "leading" => MethodChainDotStyle::Leading,
-                        "trailing" => MethodChainDotStyle::Trailing,
-                        _ => return Err(format!("bad method_chain_dot: {val}")),
-                    };
-                }
-                "line_length" => {
-                    config.line_length = match val {
-                        "none" | "off" => None,
-                        _ => Some(
-                            val.parse()
-                                .map_err(|_| format!("bad line_length: {val}"))?,
-                        ),
-                    };
-                }
-                "string_quotes" => {
-                    config.string_quotes = match val {
-                        "preserve" => StringQuotes::Preserve,
-                        "single" => StringQuotes::Single,
-                        "double" => StringQuotes::Double,
-                        _ => return Err(format!("bad string_quotes: {val}")),
-                    };
-                }
-                "frozen_string_literal" => {
-                    config.frozen_string_literal = match val {
-                        "never" => FrozenStringLiteral::Never,
-                        "always" => FrozenStringLiteral::Always,
-                        _ => return Err(format!("bad frozen_string_literal: {val}")),
-                    };
-                }
-                "hash_braces" => {
-                    config.hash_braces = match val {
-                        "space" => HashBraces::Space,
-                        "no_space" => HashBraces::NoSpace,
-                        _ => return Err(format!("bad hash_braces: {val}")),
-                    };
-                }
-                "hash_syntax" => {
-                    config.hash_syntax = match val {
-                        "preserve" => HashSyntax::Preserve,
-                        "ruby19" => HashSyntax::Ruby19,
-                        "hash_rockets" => HashSyntax::HashRockets,
-                        _ => return Err(format!("bad hash_syntax: {val}")),
-                    };
-                }
-                "trailing_comma" => {
-                    config.trailing_comma = match val {
-                        "never" => TrailingComma::Never,
-                        "multiline" => TrailingComma::Multiline,
-                        _ => return Err(format!("bad trailing_comma: {val}")),
-                    };
-                }
-                "block_delimiters" => {
-                    config.block_delimiters = match val {
-                        "preserve" => BlockDelimiters::Preserve,
-                        "semantic" => BlockDelimiters::Semantic,
-                        _ => return Err(format!("bad block_delimiters: {val}")),
-                    };
-                }
-                _ => return Err(format!("unknown key: {key}")),
-            }
-        }
-
-        Ok(config)
-    }
-
     /// RuboCop default configuration
     pub fn rubocop() -> Self {
         Self {
@@ -175,7 +70,241 @@ impl Config {
             block_delimiters: BlockDelimiters::Semantic,
         }
     }
+
+    /// Parse a CLI config string: `[preset,]key=value,...`
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let parts: Vec<&str> = s.split(',').collect();
+        if parts.is_empty() {
+            return Ok(Self::default());
+        }
+
+        let (mut config, start) = match parts[0] {
+            "rubocop" => (Self::rubocop(), 1),
+            "standard" => (Self::standard(), 1),
+            _ if parts[0].contains('=') => (Self::default(), 0),
+            other => return Err(format!("unknown preset: {other}")),
+        };
+
+        for &part in &parts[start..] {
+            let (key, val) = part
+                .split_once('=')
+                .ok_or_else(|| format!("expected key=value: {part}"))?;
+            config.apply_option(key, val)?;
+        }
+
+        Ok(config)
+    }
+
+    /// Load config from `.jeweler.toml`, searching from `start_dir` upward.
+    /// Returns default config if no file found.
+    pub fn load(start_dir: &Path) -> Self {
+        if let Some(path) = find_config_file(start_dir) {
+            match Self::from_toml_file(&path) {
+                Ok(config) => config,
+                Err(e) => {
+                    eprintln!("warning: failed to load {}: {e}", path.display());
+                    Self::default()
+                }
+            }
+        } else {
+            Self::default()
+        }
+    }
+
+    fn from_toml_file(path: &Path) -> Result<Self, String> {
+        let content =
+            std::fs::read_to_string(path).map_err(|e| format!("read error: {e}"))?;
+        let toml: TomlConfig =
+            toml::from_str(&content).map_err(|e| format!("parse error: {e}"))?;
+        toml.into_config()
+    }
+
+    fn apply_option(&mut self, key: &str, val: &str) -> Result<(), String> {
+        match key {
+            "indent_width" => {
+                self.indent_width =
+                    val.parse().map_err(|_| format!("bad indent_width: {val}"))?;
+            }
+            "argument_alignment" => {
+                self.argument_alignment = match val {
+                    "fixed" => ArgumentAlignment::Fixed,
+                    "aligned" => ArgumentAlignment::Aligned,
+                    _ => return Err(format!("bad argument_alignment: {val}")),
+                };
+            }
+            "method_chain" => {
+                self.method_chain = match val {
+                    "indented" => MethodChainStyle::Indented,
+                    "aligned" => MethodChainStyle::Aligned,
+                    _ => return Err(format!("bad method_chain: {val}")),
+                };
+            }
+            "method_chain_dot" => {
+                self.method_chain_dot = match val {
+                    "leading" => MethodChainDotStyle::Leading,
+                    "trailing" => MethodChainDotStyle::Trailing,
+                    _ => return Err(format!("bad method_chain_dot: {val}")),
+                };
+            }
+            "line_length" => {
+                self.line_length = match val {
+                    "none" | "off" => None,
+                    _ => Some(
+                        val.parse()
+                            .map_err(|_| format!("bad line_length: {val}"))?,
+                    ),
+                };
+            }
+            "string_quotes" => {
+                self.string_quotes = match val {
+                    "preserve" => StringQuotes::Preserve,
+                    "single" => StringQuotes::Single,
+                    "double" => StringQuotes::Double,
+                    _ => return Err(format!("bad string_quotes: {val}")),
+                };
+            }
+            "frozen_string_literal" => {
+                self.frozen_string_literal = match val {
+                    "never" => FrozenStringLiteral::Never,
+                    "always" => FrozenStringLiteral::Always,
+                    _ => return Err(format!("bad frozen_string_literal: {val}")),
+                };
+            }
+            "hash_braces" => {
+                self.hash_braces = match val {
+                    "space" => HashBraces::Space,
+                    "no_space" => HashBraces::NoSpace,
+                    _ => return Err(format!("bad hash_braces: {val}")),
+                };
+            }
+            "hash_syntax" => {
+                self.hash_syntax = match val {
+                    "preserve" => HashSyntax::Preserve,
+                    "ruby19" => HashSyntax::Ruby19,
+                    "hash_rockets" => HashSyntax::HashRockets,
+                    _ => return Err(format!("bad hash_syntax: {val}")),
+                };
+            }
+            "trailing_comma" => {
+                self.trailing_comma = match val {
+                    "never" => TrailingComma::Never,
+                    "multiline" => TrailingComma::Multiline,
+                    _ => return Err(format!("bad trailing_comma: {val}")),
+                };
+            }
+            "block_delimiters" => {
+                self.block_delimiters = match val {
+                    "preserve" => BlockDelimiters::Preserve,
+                    "semantic" => BlockDelimiters::Semantic,
+                    _ => return Err(format!("bad block_delimiters: {val}")),
+                };
+            }
+            _ => return Err(format!("unknown key: {key}")),
+        }
+        Ok(())
+    }
 }
+
+// ---------------------------------------------------------------------------
+// Config file discovery
+// ---------------------------------------------------------------------------
+
+const CONFIG_FILE_NAME: &str = ".jeweler.toml";
+
+fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
+    let mut dir = start_dir.to_path_buf();
+    loop {
+        let candidate = dir.join(CONFIG_FILE_NAME);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        if !dir.pop() {
+            return None;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TOML deserialization
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TomlConfig {
+    preset: Option<String>,
+    indent_width: Option<usize>,
+    argument_alignment: Option<String>,
+    method_chain: Option<String>,
+    method_chain_dot: Option<String>,
+    line_length: Option<TomlLineLength>,
+    string_quotes: Option<String>,
+    frozen_string_literal: Option<String>,
+    hash_braces: Option<String>,
+    hash_syntax: Option<String>,
+    trailing_comma: Option<String>,
+    block_delimiters: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TomlLineLength {
+    Num(usize),
+    Str(String),
+}
+
+impl TomlConfig {
+    fn into_config(self) -> Result<Config, String> {
+        let mut config = match self.preset.as_deref() {
+            Some("rubocop") | None => Config::rubocop(),
+            Some("standard") => Config::standard(),
+            Some(other) => return Err(format!("unknown preset: {other}")),
+        };
+
+        if let Some(v) = self.indent_width {
+            config.indent_width = v;
+        }
+        if let Some(v) = &self.argument_alignment {
+            config.apply_option("argument_alignment", v)?;
+        }
+        if let Some(v) = &self.method_chain {
+            config.apply_option("method_chain", v)?;
+        }
+        if let Some(v) = &self.method_chain_dot {
+            config.apply_option("method_chain_dot", v)?;
+        }
+        if let Some(v) = self.line_length {
+            config.line_length = match v {
+                TomlLineLength::Num(n) => Some(n),
+                TomlLineLength::Str(s) if s == "none" || s == "off" => None,
+                TomlLineLength::Str(s) => return Err(format!("bad line_length: {s}")),
+            };
+        }
+        if let Some(v) = &self.string_quotes {
+            config.apply_option("string_quotes", v)?;
+        }
+        if let Some(v) = &self.frozen_string_literal {
+            config.apply_option("frozen_string_literal", v)?;
+        }
+        if let Some(v) = &self.hash_braces {
+            config.apply_option("hash_braces", v)?;
+        }
+        if let Some(v) = &self.hash_syntax {
+            config.apply_option("hash_syntax", v)?;
+        }
+        if let Some(v) = &self.trailing_comma {
+            config.apply_option("trailing_comma", v)?;
+        }
+        if let Some(v) = &self.block_delimiters {
+            config.apply_option("block_delimiters", v)?;
+        }
+
+        Ok(config)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
@@ -194,9 +323,7 @@ pub enum MethodChainStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum MethodChainDotStyle {
-    /// `.method` on the new line (RuboCop default)
     Leading,
-    /// `.` on the previous line, `method` on the new line
     Trailing,
 }
 
