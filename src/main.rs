@@ -84,4 +84,9 @@ mod tests {
     fn snapshot_unless() {
         snapshot_test("unless.rb");
     }
+
+    #[test]
+    fn snapshot_ternary() {
+        snapshot_test("ternary.rb");
+    }
 }

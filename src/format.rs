@@ -479,6 +479,12 @@ fn format_local_variable_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
 fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let if_node = node.as_if_node().unwrap();
+
+    // Ternary operator: condition ? then : else
+    if if_node.if_keyword_loc().is_none() {
+        return format_ternary(&if_node, ctx);
+    }
+
     let predicate = format_node(&if_node.predicate(), ctx);
 
     let mut parts = vec![Doc::Text("if ".into()), predicate];
@@ -543,6 +549,45 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     parts.push(Doc::Text("end".into()));
 
     Doc::Concat(parts)
+}
+
+fn format_ternary(if_node: &ruby_prism::IfNode<'_>, ctx: &FormatContext) -> Doc {
+    let predicate = format_node(&if_node.predicate(), ctx);
+
+    let then_doc = if let Some(stmts) = if_node.statements() {
+        let body = stmts.body();
+        if body.len() == 1 {
+            format_node(&body.iter().next().unwrap(), ctx)
+        } else {
+            Doc::Text(source_text(&stmts.as_node()))
+        }
+    } else {
+        Doc::Text("nil".into())
+    };
+
+    let else_doc = if let Some(subsequent) = if_node.subsequent() {
+        let else_node = subsequent.as_else_node().unwrap();
+        if let Some(stmts) = else_node.statements() {
+            let body = stmts.body();
+            if body.len() == 1 {
+                format_node(&body.iter().next().unwrap(), ctx)
+            } else {
+                Doc::Text(source_text(&stmts.as_node()))
+            }
+        } else {
+            Doc::Text("nil".into())
+        }
+    } else {
+        Doc::Text("nil".into())
+    };
+
+    Doc::Concat(vec![
+        predicate,
+        Doc::Text(" ? ".into()),
+        then_doc,
+        Doc::Text(" : ".into()),
+        else_doc,
+    ])
 }
 
 fn format_unless(node: &Node<'_>, ctx: &FormatContext) -> Doc {
