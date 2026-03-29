@@ -1,7 +1,5 @@
+use crate::config::Config;
 use crate::ir::Doc;
-
-const LINE_LENGTH: usize = 120;
-const INDENT_WIDTH: usize = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -15,7 +13,10 @@ struct PrintCommand<'a> {
     doc: &'a Doc,
 }
 
-pub fn print(doc: &Doc) -> String {
+pub fn print(doc: &Doc, config: &Config) -> String {
+    let indent_width = config.indent_width;
+    let line_length = config.line_length.unwrap_or(usize::MAX);
+
     let mut out = String::new();
     let mut pos: usize = 0;
     let mut cmds: Vec<PrintCommand> = vec![PrintCommand {
@@ -32,7 +33,7 @@ pub fn print(doc: &Doc) -> String {
             }
             Doc::Hardline => {
                 out.push('\n');
-                let spaces = cmd.indent * INDENT_WIDTH;
+                let spaces = cmd.indent * indent_width;
                 for _ in 0..spaces {
                     out.push(' ');
                 }
@@ -44,7 +45,7 @@ pub fn print(doc: &Doc) -> String {
                     pos += 1;
                 } else {
                     out.push('\n');
-                    let spaces = cmd.indent * INDENT_WIDTH;
+                    let spaces = cmd.indent * indent_width;
                     for _ in 0..spaces {
                         out.push(' ');
                     }
@@ -56,7 +57,7 @@ pub fn print(doc: &Doc) -> String {
                     // nothing
                 } else {
                     out.push('\n');
-                    let spaces = cmd.indent * INDENT_WIDTH;
+                    let spaces = cmd.indent * indent_width;
                     for _ in 0..spaces {
                         out.push(' ');
                     }
@@ -64,8 +65,8 @@ pub fn print(doc: &Doc) -> String {
                 }
             }
             Doc::Group(inner) => {
-                let flat_len = measure_flat(inner, pos);
-                let mode = if flat_len <= LINE_LENGTH {
+                let flat_len = measure_flat(inner, pos, line_length);
+                let mode = if flat_len <= line_length {
                     Mode::Flat
                 } else {
                     Mode::Break
@@ -111,8 +112,8 @@ pub fn print(doc: &Doc) -> String {
 }
 
 /// Measure the width if the doc were printed entirely flat.
-/// Returns a value > LINE_LENGTH if it doesn't fit.
-fn measure_flat(doc: &Doc, start: usize) -> usize {
+/// Returns a value > line_length if it doesn't fit.
+fn measure_flat(doc: &Doc, start: usize, line_length: usize) -> usize {
     let mut pos = start;
     let mut stack: Vec<&Doc> = vec![doc];
 
@@ -120,7 +121,7 @@ fn measure_flat(doc: &Doc, start: usize) -> usize {
         match d {
             Doc::Text(s) => {
                 pos += s.len();
-                if pos > LINE_LENGTH {
+                if pos > line_length {
                     return pos;
                 }
             }
@@ -131,7 +132,7 @@ fn measure_flat(doc: &Doc, start: usize) -> usize {
                 // zero width in flat mode
             }
             Doc::Hardline => {
-                return LINE_LENGTH + 1;
+                return line_length + 1;
             }
             Doc::Group(inner) | Doc::Indent(inner) => {
                 stack.push(inner);

@@ -1,10 +1,13 @@
+mod config;
 mod format;
 mod ir;
 mod printer;
 
 use std::fs;
 
-fn format_source(source: &[u8]) -> String {
+use config::Config;
+
+fn format_source(source: &[u8], config: &Config) -> String {
     let parsed = ruby_prism::parse(source);
 
     let comments: Vec<format::CommentInfo> = parsed
@@ -19,13 +22,15 @@ fn format_source(source: &[u8]) -> String {
     let ctx = format::FormatContext {
         source,
         comments,
+        config,
     };
 
     let doc = format::format_node(&parsed.node(), &ctx);
-    printer::print(&doc)
+    printer::print(&doc, config)
 }
 
 fn main() {
+    let config = Config::default();
     let path = std::env::args().nth(1).expect("Usage: jeweler <file.rb>");
     let source = fs::read(&path).expect("Failed to read file");
 
@@ -34,7 +39,7 @@ fn main() {
         eprintln!("Parse error: {}", error.message());
     }
 
-    let output = format_source(&source);
+    let output = format_source(&source, &config);
     print!("{output}");
 }
 
@@ -44,6 +49,7 @@ mod tests {
     use std::path::Path;
 
     fn snapshot_test(fixture: &str) {
+        let config = Config::default();
         let input_path = Path::new("fixtures").join(fixture);
         let expect_path = input_path.with_extension("rb.expect");
 
@@ -52,11 +58,11 @@ mod tests {
         let expected = fs::read_to_string(&expect_path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", expect_path.display()));
 
-        let output = format_source(&input);
+        let output = format_source(&input, &config);
         assert_eq!(output, expected, "snapshot mismatch for {fixture}");
 
         // Idempotency: formatting the output again should produce the same result
-        let output2 = format_source(output.as_bytes());
+        let output2 = format_source(output.as_bytes(), &config);
         assert_eq!(output2, output, "idempotency failure for {fixture}");
     }
 

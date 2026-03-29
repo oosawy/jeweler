@@ -1,5 +1,6 @@
 use ruby_prism::Node;
 
+use crate::config::{Config, MethodChainDotStyle};
 use crate::ir::Doc;
 
 pub struct CommentInfo {
@@ -8,9 +9,11 @@ pub struct CommentInfo {
     pub text: String,
 }
 
+#[allow(dead_code)]
 pub struct FormatContext<'a> {
     pub source: &'a [u8],
     pub comments: Vec<CommentInfo>,
+    pub config: &'a Config,
 }
 
 impl FormatContext<'_> {
@@ -451,9 +454,18 @@ fn format_method_chain(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     receiver_parts.push(Doc::Text(first.name.clone()));
     receiver_parts.extend(first.call_doc.clone());
 
+    let dot_leading = ctx.config.method_chain_dot == MethodChainDotStyle::Leading;
+
     for seg in &segments[1..] {
-        chain_parts.push(Doc::Softline);
-        chain_parts.push(Doc::Text(seg.op.clone()));
+        if dot_leading {
+            // .method on new line
+            chain_parts.push(Doc::Softline);
+            chain_parts.push(Doc::Text(seg.op.clone()));
+        } else {
+            // method. on previous line, name on new line
+            chain_parts.push(Doc::Text(seg.op.clone()));
+            chain_parts.push(Doc::Softline);
+        }
         chain_parts.push(Doc::Text(seg.name.clone()));
         chain_parts.extend(seg.call_doc.clone());
     }
