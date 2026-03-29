@@ -1,4 +1,5 @@
 use ruby_prism::Node;
+use unicode_width::UnicodeWidthStr;
 
 use crate::config::{
     ArgumentAlignment, BlockDelimiters, Config, FrozenStringLiteral, HashBraces, HashSyntax,
@@ -435,7 +436,8 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     }
 
     parts.push(Doc::Text(name.clone()));
-    format_call_args_and_block(&call, &mut parts, name.len(), ctx);
+    let call_width = measure_doc_width(&parts);
+    format_call_args_and_block(&call, &mut parts, call_width, ctx);
 
     Doc::Concat(parts)
 }
@@ -573,7 +575,7 @@ fn measure_doc_width(docs: &[Doc]) -> usize {
     let mut w = 0;
     for d in docs {
         match d {
-            Doc::Text(s) => w += s.len(),
+            Doc::Text(s) => w += UnicodeWidthStr::width(s.as_str()),
             Doc::Concat(inner) => w += measure_doc_width(inner),
             _ => {}
         }
@@ -1514,7 +1516,7 @@ fn format_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             Doc::Align(0, Box::new(Doc::Concat(vec![
                 Doc::Hardline,
                 Doc::Text(content),
-                Doc::Text(closing.trim_end().to_string()),
+                Doc::Text(closing.trim_end_matches('\n').to_string()),
             ]))),
         ]);
     }
@@ -1592,7 +1594,7 @@ fn format_interpolated_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             if let Some(closing) = interp.closing_loc() {
                 content_parts.push(Doc::Text(
                     String::from_utf8_lossy(closing.as_slice())
-                        .trim_end()
+                        .trim_end_matches('\n')
                         .to_string(),
                 ));
             }
