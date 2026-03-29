@@ -39,6 +39,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             format_statements(&node.body(), ctx)
         }
         Node::ClassNode { .. } => format_class(node, ctx),
+        Node::ModuleNode { .. } => format_module(node, ctx),
         Node::DefNode { .. } => format_def(node, ctx),
         Node::CallNode { .. } => format_call(node, ctx),
         Node::BlockNode { .. } => format_block(node, ctx),
@@ -189,6 +190,20 @@ fn format_class(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
     let mut parts = vec![Doc::Text(header)];
     format_body(&mut parts, class.body(), header_end, end_kw_start, ctx);
+    parts.push(Doc::Hardline);
+    parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_module(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let module = node.as_module_node().unwrap();
+    let name = source_text(&module.constant_path());
+    let header_end = module.constant_path().location().end_offset();
+    let end_kw_start = module.end_keyword_loc().start_offset();
+
+    let mut parts = vec![Doc::Text(format!("module {name}"))];
+    format_body(&mut parts, module.body(), header_end, end_kw_start, ctx);
     parts.push(Doc::Hardline);
     parts.push(Doc::Text("end".into()));
 

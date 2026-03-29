@@ -94,4 +94,9 @@ mod tests {
     fn snapshot_method_chain() {
         snapshot_test("method_chain.rb");
     }
+
+    #[test]
+    fn snapshot_module() {
+        snapshot_test("module.rb");
+    }
 }
