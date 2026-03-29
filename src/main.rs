@@ -54,7 +54,19 @@ fn format_source(source: &[u8], config: &Config) -> Result<String, Vec<String>> 
     };
 
     let _span = tracing::info_span!("print").entered();
-    Ok(printer::print(&doc, config))
+    let mut output = printer::print(&doc, config);
+
+    // Preserve __END__ and everything after it verbatim.
+    if let Some(data_loc) = parsed.data_loc() {
+        let data_section = String::from_utf8_lossy(parsed.as_slice(&data_loc)).into_owned();
+        // Ensure there is exactly one newline before __END__.
+        if !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str(&data_section);
+    }
+
+    Ok(output)
 }
 
 #[derive(Default)]
