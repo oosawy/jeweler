@@ -169,4 +169,9 @@ mod tests {
     fn snapshot_assignments() {
         snapshot_test("assignments.rb");
     }
+
+    #[test]
+    fn snapshot_layout_cops() {
+        snapshot_test("layout_cops.rb");
+    }
 }
