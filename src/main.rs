@@ -139,4 +139,9 @@ mod tests {
     fn snapshot_postfix_if() {
         snapshot_test("postfix_if.rb");
     }
+
+    #[test]
+    fn snapshot_trailing_comment() {
+        snapshot_test("trailing_comment.rb");
+    }
 }

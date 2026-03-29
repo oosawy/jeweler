@@ -88,6 +88,8 @@ fn emit_newlines(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatConte
 
 /// Emit comments in a gap between two positions.
 /// Always emits at least one Hardline (as a separator before the next item).
+/// Trailing comments (on the same line as the previous item) are emitted
+/// before the Hardline with a space prefix.
 fn emit_gap(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatContext) {
     if from >= to {
         parts.push(Doc::Hardline);
@@ -96,8 +98,14 @@ fn emit_gap(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatContext) {
     let comments = ctx.comments_in_range(from, to);
     let mut last = from;
     for comment in &comments {
-        emit_newlines(parts, last, comment.start, ctx);
-        parts.push(Doc::Text(comment.text.clone()));
+        let between = &ctx.source[last..comment.start];
+        if !between.contains(&b'\n') {
+            // Trailing comment: same line as previous item
+            parts.push(Doc::Text(format!(" {}", comment.text)));
+        } else {
+            emit_newlines(parts, last, comment.start, ctx);
+            parts.push(Doc::Text(comment.text.clone()));
+        }
         last = comment.end;
     }
     emit_newlines(parts, last, to, ctx);
@@ -125,8 +133,13 @@ fn emit_trailing_gap(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatC
     let comments = ctx.comments_in_range(from, to);
     let mut last = from;
     for comment in &comments {
-        emit_newlines(parts, last, comment.start, ctx);
-        parts.push(Doc::Text(comment.text.clone()));
+        let between = &ctx.source[last..comment.start];
+        if !between.contains(&b'\n') {
+            parts.push(Doc::Text(format!(" {}", comment.text)));
+        } else {
+            emit_newlines(parts, last, comment.start, ctx);
+            parts.push(Doc::Text(comment.text.clone()));
+        }
         last = comment.end;
     }
 }
