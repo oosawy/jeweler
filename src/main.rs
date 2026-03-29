@@ -104,4 +104,9 @@ mod tests {
     fn snapshot_singleton_class() {
         snapshot_test("singleton_class.rb");
     }
+
+    #[test]
+    fn snapshot_case_in() {
+        snapshot_test("case_in.rb");
+    }
 }

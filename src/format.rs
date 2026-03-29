@@ -45,7 +45,9 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::CallNode { .. } => format_call(node, ctx),
         Node::BlockNode { .. } => format_block(node, ctx),
         Node::CaseNode { .. } => format_case(node, ctx),
+        Node::CaseMatchNode { .. } => format_case_match(node, ctx),
         Node::WhenNode { .. } => format_when(node, ctx),
+        Node::InNode { .. } => format_in(node, ctx),
         Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
         Node::IfNode { .. } => format_if(node, ctx),
         Node::UnlessNode { .. } => format_unless(node, ctx),
@@ -536,6 +538,76 @@ fn format_when(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .then_keyword_loc()
             .map(|l| l.end_offset())
             .unwrap_or_else(|| when.conditions().last().unwrap().location().end_offset());
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    Doc::Concat(parts)
+}
+
+fn format_case_match(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let case = node.as_case_match_node().unwrap();
+
+    let mut parts = Vec::new();
+    parts.push(Doc::Text("case".into()));
+    if let Some(pred) = case.predicate() {
+        parts.push(Doc::Text(" ".into()));
+        parts.push(format_node(&pred, ctx));
+    }
+
+    let conditions = case.conditions();
+    let mut last_end = case
+        .predicate()
+        .map(|p| p.location().end_offset())
+        .unwrap_or_else(|| case.case_keyword_loc().end_offset());
+
+    for cond in &conditions {
+        emit_gap(&mut parts, last_end, cond.location().start_offset(), ctx);
+        parts.push(format_node(&cond, ctx));
+        last_end = cond.location().end_offset();
+    }
+
+    if let Some(else_clause) = case.else_clause() {
+        emit_gap(
+            &mut parts,
+            last_end,
+            else_clause.else_keyword_loc().start_offset(),
+            ctx,
+        );
+        parts.push(Doc::Text("else".into()));
+        if let Some(stmts) = else_clause.statements() {
+            let else_kw_end = else_clause.else_keyword_loc().end_offset();
+            let mut body_parts = Vec::new();
+            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            body_parts.push(format_node(&stmts.as_node(), ctx));
+            parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+        }
+        last_end = else_clause
+            .statements()
+            .map(|s| s.location().end_offset())
+            .unwrap_or_else(|| else_clause.else_keyword_loc().end_offset());
+    }
+
+    emit_gap(&mut parts, last_end, case.end_keyword_loc().start_offset(), ctx);
+    parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_in(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let in_node = node.as_in_node().unwrap();
+
+    let mut parts = Vec::new();
+    parts.push(Doc::Text("in ".into()));
+    parts.push(format_node(&in_node.pattern(), ctx));
+
+    if let Some(stmts) = in_node.statements() {
+        let header_end = in_node
+            .then_loc()
+            .map(|l| l.end_offset())
+            .unwrap_or_else(|| in_node.pattern().location().end_offset());
         let mut body_parts = Vec::new();
         emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
         body_parts.push(format_node(&stmts.as_node(), ctx));
