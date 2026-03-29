@@ -57,6 +57,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::WhileNode { .. } => format_while(node, ctx),
         Node::UntilNode { .. } => format_until(node, ctx),
         Node::ForNode { .. } => format_for(node, ctx),
+        Node::LambdaNode { .. } => format_lambda(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -1021,6 +1022,41 @@ fn format_until(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
     parts.push(Doc::Hardline);
     parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_lambda(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let lambda = node.as_lambda_node().unwrap();
+    let opening = String::from_utf8_lossy(lambda.opening_loc().as_slice()).into_owned();
+    let closing = String::from_utf8_lossy(lambda.closing_loc().as_slice()).into_owned();
+    let is_do_end = opening == "do";
+
+    let mut parts = vec![Doc::Text("->".into())];
+
+    if let Some(params) = lambda.parameters() {
+        parts.push(Doc::Text(source_text(&params)));
+    }
+
+    if is_do_end {
+        parts.push(Doc::Text(" do".into()));
+        let do_end = lambda.opening_loc().end_offset();
+        if let Some(body) = lambda.body() {
+            let mut body_parts = Vec::new();
+            emit_gap(&mut body_parts, do_end, body.location().start_offset(), ctx);
+            body_parts.push(format_node(&body, ctx));
+            parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+        }
+        parts.push(Doc::Hardline);
+        parts.push(Doc::Text(closing));
+    } else {
+        parts.push(Doc::Text(" { ".into()));
+        if let Some(body) = lambda.body() {
+            parts.push(format_node(&body, ctx));
+            parts.push(Doc::Text(" ".into()));
+        }
+        parts.push(Doc::Text(closing));
+    }
 
     Doc::Concat(parts)
 }

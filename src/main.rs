@@ -124,4 +124,9 @@ mod tests {
     fn snapshot_for() {
         snapshot_test("for.rb");
     }
+
+    #[test]
+    fn snapshot_lambda() {
+        snapshot_test("lambda.rb");
+    }
 }
