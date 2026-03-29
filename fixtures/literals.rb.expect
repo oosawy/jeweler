@@ -1,4 +1,4 @@
-name = "world"
+name = 'world'
 msg = "hello #{name}!"
 msg2 = "result: #{1 + 2}"
 

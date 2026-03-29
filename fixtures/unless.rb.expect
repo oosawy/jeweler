@@ -1,5 +1,5 @@
 unless valid?
-  raise "invalid"
+  raise 'invalid'
 end
 
 unless condition

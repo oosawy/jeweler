@@ -25,20 +25,46 @@ pub struct Config {
     pub block_delimiters: BlockDelimiters,
 }
 
+/// Default: RuboCop defaults
 impl Default for Config {
     fn default() -> Self {
+        Self::rubocop()
+    }
+}
+
+#[allow(dead_code)]
+impl Config {
+    /// RuboCop default configuration
+    pub fn rubocop() -> Self {
+        Self {
+            indent_width: 2,
+            argument_alignment: ArgumentAlignment::Aligned,
+            method_chain: MethodChainStyle::Indented,
+            method_chain_dot: MethodChainDotStyle::Leading,
+            line_length: Some(120),
+            string_quotes: StringQuotes::Single,
+            frozen_string_literal: FrozenStringLiteral::Never,
+            hash_braces: HashBraces::Space,
+            hash_syntax: HashSyntax::Ruby19,
+            trailing_comma: TrailingComma::Never,
+            block_delimiters: BlockDelimiters::Semantic,
+        }
+    }
+
+    /// Standard Ruby (standardrb) configuration
+    pub fn standard() -> Self {
         Self {
             indent_width: 2,
             argument_alignment: ArgumentAlignment::Fixed,
             method_chain: MethodChainStyle::Indented,
-            method_chain_dot: MethodChainDotStyle::Leading,
-            line_length: Some(120),
-            string_quotes: StringQuotes::Preserve,
+            method_chain_dot: MethodChainDotStyle::Trailing,
+            line_length: None,
+            string_quotes: StringQuotes::Double,
             frozen_string_literal: FrozenStringLiteral::Never,
-            hash_braces: HashBraces::Space,
-            hash_syntax: HashSyntax::Preserve,
-            trailing_comma: TrailingComma::Never,
-            block_delimiters: BlockDelimiters::Preserve,
+            hash_braces: HashBraces::NoSpace,
+            hash_syntax: HashSyntax::Ruby19,
+            trailing_comma: TrailingComma::Multiline,
+            block_delimiters: BlockDelimiters::Semantic,
         }
     }
 }

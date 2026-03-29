@@ -1,4 +1,4 @@
-puts "hello" if true
+puts 'hello' if true
 
 return unless valid?
 

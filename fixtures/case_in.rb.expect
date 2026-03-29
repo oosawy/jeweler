@@ -4,5 +4,5 @@ in [Integer  =>  a, Integer  =>  b,  *]
 in {name: String  =>  name}
   puts name
 else
-  puts "no match"
+  puts 'no match'
 end

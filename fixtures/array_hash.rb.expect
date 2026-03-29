@@ -2,7 +2,7 @@
 
 { a: 1, b: 2 }
 
-{ "key" => "value", "foo" => "bar" }
+{ 'key' => 'value', 'foo' => 'bar' }
 
 []
 
@@ -42,12 +42,12 @@ long_var = [
 ]
 
 opts = {
-  first_name: "John",
-  last_name: "Doe",
+  first_name: 'John',
+  last_name: 'Doe',
   age: 30,
-  email: "john@example.com",
-  phone: "555-1234",
-  address: "123 Main St"
+  email: 'john@example.com',
+  phone: '555-1234',
+  address: '123 Main St'
 }
 
 nested = { a: [1, 2, 3], b: { c: 4 } }

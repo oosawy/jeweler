@@ -1,19 +1,19 @@
 case status
 when :active
-  puts "active"
+  puts 'active'
 when :inactive, :archived
-  puts "not active"
+  puts 'not active'
 else
-  puts "unknown"
+  puts 'unknown'
 end
 
 case
 when x > 0
-  "positive"
+  'positive'
 when x < 0
-  "negative"
+  'negative'
 else
-  "zero"
+  'zero'
 end
 
 result = case direction
