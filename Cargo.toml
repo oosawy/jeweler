@@ -9,3 +9,6 @@ toml = "0.8"
 serde = { version = "1", features = ["derive"] }
 glob = "0.3"
 unicode-width = "0.2"
+tracing = "0.1.44"
+tracing-chrome = "0.7.2"
+tracing-subscriber = { version = "0.3.23", features = ["registry"] }

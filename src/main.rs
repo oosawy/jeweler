@@ -8,25 +8,38 @@ use std::{fs, process};
 
 use config::Config;
 
+#[tracing::instrument(skip_all, fields(bytes = source.len()))]
 fn format_source(source: &[u8], config: &Config) -> String {
-    let parsed = ruby_prism::parse(source);
-
-    let comments: Vec<format::CommentInfo> = parsed
-        .comments()
-        .map(|c| format::CommentInfo {
-            start: c.location().start_offset(),
-            end: c.location().end_offset(),
-            text: String::from_utf8_lossy(c.text()).into_owned(),
-        })
-        .collect();
-
-    let ctx = format::FormatContext {
-        source,
-        comments,
-        config,
+    let parsed = {
+        let _span = tracing::info_span!("parse").entered();
+        ruby_prism::parse(source)
     };
 
-    let doc = format::format_node(&parsed.node(), &ctx);
+    let (ctx, node) = {
+        let _span = tracing::info_span!("build_context").entered();
+        let comments: Vec<format::CommentInfo> = parsed
+            .comments()
+            .map(|c| format::CommentInfo {
+                start: c.location().start_offset(),
+                end: c.location().end_offset(),
+                text: String::from_utf8_lossy(c.text()).into_owned(),
+            })
+            .collect();
+        let node = parsed.node();
+        let ctx = format::FormatContext {
+            source,
+            comments,
+            config,
+        };
+        (ctx, node)
+    };
+
+    let doc = {
+        let _span = tracing::info_span!("format").entered();
+        format::format_node(&node, &ctx)
+    };
+
+    let _span = tracing::info_span!("print").entered();
     printer::print(&doc, config)
 }
 
@@ -35,6 +48,7 @@ struct Opts {
     write: bool,
     check: bool,
     config_str: Option<String>,
+    trace: Option<String>,
     files: Vec<String>,
 }
 
@@ -52,14 +66,21 @@ fn parse_args() -> Opts {
                     process::exit(1);
                 }));
             }
+            "--trace" => {
+                opts.trace = Some(args.next().unwrap_or_else(|| {
+                    eprintln!("error: --trace requires a file path");
+                    process::exit(1);
+                }));
+            }
             "--help" | "-h" => {
                 eprintln!("Usage: jeweler [options] [files...]");
                 eprintln!();
                 eprintln!("Options:");
-                eprintln!("  -w, --write    Write formatted output back to files");
-                eprintln!("  -c, --check    Exit with 1 if any file would change (CI mode)");
-                eprintln!("  -C <config>    Config string: [preset,]key=value,...");
-                eprintln!("  -h, --help     Show this help");
+                eprintln!("  -w, --write        Write formatted output back to files");
+                eprintln!("  -c, --check        Exit with 1 if any file would change (CI mode)");
+                eprintln!("  -C <config>        Config string: [preset,]key=value,...");
+                eprintln!("  --trace <file>     Write Chrome trace JSON to file");
+                eprintln!("  -h, --help         Show this help");
                 eprintln!();
                 eprintln!("Files:");
                 eprintln!("  -              Read from stdin, write to stdout");
@@ -129,8 +150,7 @@ fn expand_globs(patterns: &[String]) -> Vec<String> {
     paths
 }
 
-fn main() {
-    let opts = parse_args();
+fn run(opts: Opts) -> i32 {
     let config = resolve_config(&opts);
     let files = expand_globs(&opts.files);
 
@@ -138,8 +158,9 @@ fn main() {
     let mut any_error = false;
 
     for file in &files {
+        let _file_span = tracing::info_span!("file", path = file.as_str()).entered();
+
         if file == "-" {
-            // stdin mode
             let mut source = Vec::new();
             if let Err(e) = io::stdin().read_to_end(&mut source) {
                 eprintln!("error: stdin: {e}");
@@ -191,11 +212,33 @@ fn main() {
     }
 
     if any_error {
-        process::exit(2);
+        2
+    } else if opts.check && any_changed {
+        1
+    } else {
+        0
     }
-    if opts.check && any_changed {
-        process::exit(1);
-    }
+}
+
+fn main() {
+    let opts = parse_args();
+
+    // Initialize tracing if --trace is specified.
+    // _guard must live until main returns to flush the trace file.
+    let _guard = opts.trace.as_ref().map(|path| {
+        let (chrome_layer, guard) = tracing_chrome::ChromeLayerBuilder::new()
+            .file(path)
+            .build();
+        use tracing_subscriber::layer::SubscriberExt;
+        tracing::subscriber::set_global_default(
+            tracing_subscriber::registry().with(chrome_layer),
+        )
+        .expect("failed to set tracing subscriber");
+        guard
+    });
+
+    let code = run(opts);
+    process::exit(code);
 }
 
 #[cfg(test)]
