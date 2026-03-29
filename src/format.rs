@@ -2,7 +2,7 @@ use ruby_prism::Node;
 
 use crate::config::{
     BlockDelimiters, Config, FrozenStringLiteral, HashBraces, HashSyntax, MethodChainDotStyle,
-    TrailingComma,
+    StringQuotes, TrailingComma,
 };
 use crate::ir::Doc;
 
@@ -87,6 +87,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::ArrayNode { .. } => format_array(node, ctx),
         Node::HashNode { .. } => format_hash(node, ctx),
         Node::AssocNode { .. } => format_assoc(node, ctx),
+        Node::StringNode { .. } => format_string(node, ctx),
         Node::InterpolatedStringNode { .. } => format_interpolated_string(node, ctx),
         Node::ParenthesesNode { .. } => format_parentheses(node, ctx),
         Node::RangeNode { .. } => format_range(node, ctx),
@@ -1369,6 +1370,72 @@ fn is_valid_identifier(s: &str) -> bool {
         _ => return false,
     }
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn format_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let string = node.as_string_node().unwrap();
+
+    // Only handle regular quoted strings (not heredocs, %q, etc.)
+    let Some(opening_loc) = string.opening_loc() else {
+        return Doc::Text(source_text(node));
+    };
+    let opening = String::from_utf8_lossy(opening_loc.as_slice()).into_owned();
+    if opening != "\"" && opening != "'" {
+        return Doc::Text(source_text(node));
+    }
+
+    let content = String::from_utf8_lossy(string.content_loc().as_slice()).into_owned();
+    let unescaped = String::from_utf8_lossy(string.unescaped()).into_owned();
+
+    match ctx.config.string_quotes {
+        StringQuotes::Preserve => Doc::Text(source_text(node)),
+        StringQuotes::Single => {
+            // Convert to single quotes if safe:
+            // - no single quotes in content
+            // - no special escapes (content == unescaped, except for \' which won't appear)
+            if opening == "'" {
+                return Doc::Text(source_text(node));
+            }
+            // If unescaped content contains single quote, keep double
+            if unescaped.contains('\'') {
+                return Doc::Text(source_text(node));
+            }
+            // If content has escape sequences (backslash followed by something
+            // other than backslash or single quote), keep double quotes
+            if has_special_escapes(&content) {
+                return Doc::Text(source_text(node));
+            }
+            // Safe to convert: re-escape backslashes for single-quote context
+            let single_content = content.replace("\\'", "'").replace("\\\"", "\"");
+            Doc::Text(format!("'{single_content}'"))
+        }
+        StringQuotes::Double => {
+            if opening == "\"" {
+                return Doc::Text(source_text(node));
+            }
+            // Convert from single to double: need to escape embedded double quotes
+            // and interpret single-quote escapes
+            let double_content = content.replace('"', "\\\"").replace("\\'", "'");
+            Doc::Text(format!("\"{double_content}\""))
+        }
+    }
+}
+
+/// Check if a string content has special escape sequences (beyond \\ and \')
+fn has_special_escapes(content: &str) -> bool {
+    let bytes = content.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'\\' | b'\'' => i += 2,
+                _ => return true,
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false
 }
 
 fn format_interpolated_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
