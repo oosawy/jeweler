@@ -816,6 +816,18 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         return format_ternary(&if_node, ctx);
     }
 
+    // Postfix: `expr if cond`
+    if if_node.end_keyword_loc().is_none() {
+        if let Some(stmts) = if_node.statements() {
+            let predicate = format_node(&if_node.predicate(), ctx);
+            return Doc::Concat(vec![
+                format_node(&stmts.as_node(), ctx),
+                Doc::Text(" if ".into()),
+                predicate,
+            ]);
+        }
+    }
+
     let predicate = format_node(&if_node.predicate(), ctx);
 
     let mut parts = vec![Doc::Text("if ".into()), predicate];
@@ -924,6 +936,17 @@ fn format_ternary(if_node: &ruby_prism::IfNode<'_>, ctx: &FormatContext) -> Doc 
 fn format_unless(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let unless = node.as_unless_node().unwrap();
     let predicate = format_node(&unless.predicate(), ctx);
+
+    // Postfix: `expr unless cond`
+    if unless.end_keyword_loc().is_none() {
+        if let Some(stmts) = unless.statements() {
+            return Doc::Concat(vec![
+                format_node(&stmts.as_node(), ctx),
+                Doc::Text(" unless ".into()),
+                predicate,
+            ]);
+        }
+    }
 
     let mut parts = vec![Doc::Text("unless ".into()), predicate];
 

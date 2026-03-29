@@ -134,4 +134,9 @@ mod tests {
     fn snapshot_ivar_write() {
         snapshot_test("ivar_write.rb");
     }
+
+    #[test]
+    fn snapshot_postfix_if() {
+        snapshot_test("postfix_if.rb");
+    }
 }
