@@ -42,6 +42,8 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::DefNode { .. } => format_def(node, ctx),
         Node::CallNode { .. } => format_call(node, ctx),
         Node::BlockNode { .. } => format_block(node, ctx),
+        Node::CaseNode { .. } => format_case(node, ctx),
+        Node::WhenNode { .. } => format_when(node, ctx),
         Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
         Node::IfNode { .. } => format_if(node, ctx),
         _ => Doc::Text(source_text(node)),
@@ -350,6 +352,84 @@ fn format_paren_args(arg_docs: &[Doc]) -> Doc {
         Doc::Softline,
         Doc::Text(")".into()),
     ])))
+}
+
+fn format_case(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let case = node.as_case_node().unwrap();
+
+    let mut parts = Vec::new();
+    parts.push(Doc::Text("case".into()));
+    if let Some(pred) = case.predicate() {
+        parts.push(Doc::Text(" ".into()));
+        parts.push(format_node(&pred, ctx));
+    }
+
+    let conditions = case.conditions();
+    let mut last_end = case
+        .predicate()
+        .map(|p| p.location().end_offset())
+        .unwrap_or_else(|| case.case_keyword_loc().end_offset());
+
+    for cond in &conditions {
+        emit_gap(&mut parts, last_end, cond.location().start_offset(), ctx);
+        parts.push(format_node(&cond, ctx));
+        last_end = cond.location().end_offset();
+    }
+
+    if let Some(else_clause) = case.else_clause() {
+        emit_gap(
+            &mut parts,
+            last_end,
+            else_clause.else_keyword_loc().start_offset(),
+            ctx,
+        );
+        parts.push(Doc::Text("else".into()));
+        if let Some(stmts) = else_clause.statements() {
+            let else_kw_end = else_clause.else_keyword_loc().end_offset();
+            let mut body_parts = Vec::new();
+            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            body_parts.push(format_node(&stmts.as_node(), ctx));
+            parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+        }
+        last_end = else_clause
+            .statements()
+            .map(|s| s.location().end_offset())
+            .unwrap_or_else(|| else_clause.else_keyword_loc().end_offset());
+    }
+
+    emit_gap(&mut parts, last_end, case.end_keyword_loc().start_offset(), ctx);
+    parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_when(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let when = node.as_when_node().unwrap();
+
+    let mut parts = Vec::new();
+    parts.push(Doc::Text("when ".into()));
+
+    // when conditions (comma-separated)
+    let conds: Vec<Doc> = when.conditions().iter().map(|c| format_node(&c, ctx)).collect();
+    for (i, cond) in conds.into_iter().enumerate() {
+        if i > 0 {
+            parts.push(Doc::Text(", ".into()));
+        }
+        parts.push(cond);
+    }
+
+    if let Some(stmts) = when.statements() {
+        let header_end = when
+            .then_keyword_loc()
+            .map(|l| l.end_offset())
+            .unwrap_or_else(|| when.conditions().last().unwrap().location().end_offset());
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    Doc::Concat(parts)
 }
 
 fn format_block(node: &Node<'_>, ctx: &FormatContext) -> Doc {

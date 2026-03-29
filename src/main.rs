@@ -74,4 +74,9 @@ mod tests {
     fn snapshot_block() {
         snapshot_test("block.rb");
     }
+
+    #[test]
+    fn snapshot_case_when() {
+        snapshot_test("case_when.rb");
+    }
 }
