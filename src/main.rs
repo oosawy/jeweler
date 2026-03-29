@@ -144,4 +144,9 @@ mod tests {
     fn snapshot_trailing_comment() {
         snapshot_test("trailing_comment.rb");
     }
+
+    #[test]
+    fn snapshot_array_hash() {
+        snapshot_test("array_hash.rb");
+    }
 }

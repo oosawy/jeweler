@@ -59,6 +59,9 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::UntilNode { .. } => format_until(node, ctx),
         Node::ForNode { .. } => format_for(node, ctx),
         Node::LambdaNode { .. } => format_lambda(node, ctx),
+        Node::ArrayNode { .. } => format_array(node, ctx),
+        Node::HashNode { .. } => format_hash(node, ctx),
+        Node::AssocNode { .. } => format_assoc(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -1104,6 +1107,75 @@ fn format_lambda(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     }
 
     Doc::Concat(parts)
+}
+
+fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let array = node.as_array_node().unwrap();
+
+    // %w, %i etc. or implicit array — fallback to source
+    if array.opening_loc().is_none() {
+        return Doc::Text(source_text(node));
+    }
+
+    let opening = String::from_utf8_lossy(array.opening_loc().unwrap().as_slice()).into_owned();
+    let closing = array
+        .closing_loc()
+        .map(|l| String::from_utf8_lossy(l.as_slice()).into_owned())
+        .unwrap_or_default();
+
+    let elements: Vec<Doc> = array.elements().iter().map(|e| format_node(&e, ctx)).collect();
+    if elements.is_empty() {
+        return Doc::Text(format!("{opening}{closing}"));
+    }
+
+    let inner = format_arg_list(&elements);
+    Doc::Concat(vec![
+        Doc::Text(opening),
+        Doc::Group(Box::new(Doc::Concat(vec![
+            Doc::Indent(Box::new(Doc::Concat(vec![
+                Doc::Softline,
+                inner,
+            ]))),
+            Doc::Softline,
+        ]))),
+        Doc::Text(closing),
+    ])
+}
+
+fn format_hash(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let hash = node.as_hash_node().unwrap();
+    let elements: Vec<Doc> = hash.elements().iter().map(|e| format_node(&e, ctx)).collect();
+
+    if elements.is_empty() {
+        return Doc::Text("{}".into());
+    }
+
+    let inner = format_arg_list(&elements);
+    Doc::Concat(vec![
+        Doc::Text("{".into()),
+        Doc::Group(Box::new(Doc::Concat(vec![
+            Doc::Indent(Box::new(Doc::Concat(vec![
+                Doc::Line,
+                inner,
+            ]))),
+            Doc::Line,
+        ]))),
+        Doc::Text("}".into()),
+    ])
+}
+
+fn format_assoc(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let assoc = node.as_assoc_node().unwrap();
+    let key = format_node(&assoc.key(), ctx);
+    let value = format_node(&assoc.value(), ctx);
+
+    if assoc.operator_loc().is_some() {
+        // hash rocket: key => value
+        Doc::Concat(vec![key, Doc::Text(" => ".into()), value])
+    } else {
+        // symbol shorthand: key: value (key includes the colon)
+        Doc::Concat(vec![key, Doc::Text(" ".into()), value])
+    }
 }
 
 fn format_for(node: &Node<'_>, ctx: &FormatContext) -> Doc {
