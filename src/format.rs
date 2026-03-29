@@ -62,6 +62,9 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::ArrayNode { .. } => format_array(node, ctx),
         Node::HashNode { .. } => format_hash(node, ctx),
         Node::AssocNode { .. } => format_assoc(node, ctx),
+        Node::InterpolatedStringNode { .. } => format_interpolated_string(node, ctx),
+        Node::ParenthesesNode { .. } => format_parentheses(node, ctx),
+        Node::RangeNode { .. } => format_range(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -1176,6 +1179,74 @@ fn format_assoc(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         // symbol shorthand: key: value (key includes the colon)
         Doc::Concat(vec![key, Doc::Text(" ".into()), value])
     }
+}
+
+fn format_interpolated_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let interp = node.as_interpolated_string_node().unwrap();
+
+    let mut parts = Vec::new();
+    if let Some(opening) = interp.opening_loc() {
+        parts.push(Doc::Text(
+            String::from_utf8_lossy(opening.as_slice()).into_owned(),
+        ));
+    }
+
+    for part in &interp.parts() {
+        match &part {
+            Node::StringNode { .. } => {
+                // Literal string segment — preserve as-is (includes escapes)
+                parts.push(Doc::Text(source_text(&part)));
+            }
+            Node::EmbeddedStatementsNode { .. } => {
+                let embedded = part.as_embedded_statements_node().unwrap();
+                parts.push(Doc::Text("#{".into()));
+                if let Some(stmts) = embedded.statements() {
+                    let body = stmts.body();
+                    if body.len() == 1 {
+                        parts.push(format_node(&body.iter().next().unwrap(), ctx));
+                    } else {
+                        parts.push(Doc::Text(source_text(&stmts.as_node())));
+                    }
+                }
+                parts.push(Doc::Text("}".into()));
+            }
+            _ => {
+                parts.push(Doc::Text(source_text(&part)));
+            }
+        }
+    }
+
+    if let Some(closing) = interp.closing_loc() {
+        parts.push(Doc::Text(
+            String::from_utf8_lossy(closing.as_slice()).into_owned(),
+        ));
+    }
+
+    Doc::Concat(parts)
+}
+
+fn format_parentheses(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let paren = node.as_parentheses_node().unwrap();
+    let mut parts = vec![Doc::Text("(".into())];
+    if let Some(body) = paren.body() {
+        parts.push(format_node(&body, ctx));
+    }
+    parts.push(Doc::Text(")".into()));
+    Doc::Concat(parts)
+}
+
+fn format_range(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let range = node.as_range_node().unwrap();
+    let op = if range.is_exclude_end() { "..." } else { ".." };
+    let mut parts = Vec::new();
+    if let Some(left) = range.left() {
+        parts.push(format_node(&left, ctx));
+    }
+    parts.push(Doc::Text(op.into()));
+    if let Some(right) = range.right() {
+        parts.push(format_node(&right, ctx));
+    }
+    Doc::Concat(parts)
 }
 
 fn format_for(node: &Node<'_>, ctx: &FormatContext) -> Doc {

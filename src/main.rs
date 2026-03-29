@@ -149,4 +149,9 @@ mod tests {
     fn snapshot_array_hash() {
         snapshot_test("array_hash.rb");
     }
+
+    #[test]
+    fn snapshot_literals() {
+        snapshot_test("literals.rb");
+    }
 }
