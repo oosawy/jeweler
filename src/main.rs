@@ -200,12 +200,11 @@ fn run(opts: Opts) -> i32 {
         }
 
         if opts.write {
-            if output.as_bytes() != source {
-                if let Err(e) = fs::write(file, &output) {
+            if output.as_bytes() != source
+                && let Err(e) = fs::write(file, &output) {
                     eprintln!("error: {file}: {e}");
                     any_error = true;
                 }
-            }
         } else {
             print!("{output}");
         }
