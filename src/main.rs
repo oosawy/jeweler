@@ -237,6 +237,9 @@ fn run(opts: Opts) -> i32 {
 
     let mut any_changed = false;
     let mut any_error = false;
+    let mut ok_count: usize = 0;
+    let mut error_count: usize = 0;
+    let mut file_count: usize = 0; // non-stdin files
 
     for file in &files {
         let _file_span = tracing::info_span!("file", path = file.as_str()).entered();
@@ -270,11 +273,14 @@ fn run(opts: Opts) -> i32 {
             continue;
         }
 
+        file_count += 1;
+
         let source = match fs::read(file) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("error: {file}: {e}");
                 any_error = true;
+                error_count += 1;
                 continue;
             }
         };
@@ -286,6 +292,7 @@ fn run(opts: Opts) -> i32 {
                     eprintln!("{file}:{e}");
                 }
                 any_error = true;
+                error_count += 1;
                 continue;
             }
         };
@@ -293,19 +300,37 @@ fn run(opts: Opts) -> i32 {
         if opts.check {
             if output.as_bytes() != source {
                 any_changed = true;
+                error_count += 1;
                 eprintln!("{file}: would reformat");
+            } else {
+                ok_count += 1;
             }
             continue;
         }
 
         if opts.write {
-            if output.as_bytes() != source
-                && let Err(e) = fs::write(file, &output) {
+            if output.as_bytes() != source {
+                if let Err(e) = fs::write(file, &output) {
                     eprintln!("error: {file}: {e}");
                     any_error = true;
+                    error_count += 1;
+                } else {
+                    ok_count += 1;
                 }
+            } else {
+                ok_count += 1;
+            }
         } else {
             print!("{output}");
+            ok_count += 1;
+        }
+    }
+
+    if file_count > 0 {
+        if error_count > 0 {
+            eprintln!("{ok_count} ok, {error_count} error");
+        } else {
+            eprintln!("{ok_count} ok");
         }
     }
 
