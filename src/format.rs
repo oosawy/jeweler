@@ -53,6 +53,10 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::InNode { .. } => format_in(node, ctx),
         Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
         Node::InstanceVariableWriteNode { .. } => format_instance_variable_write(node, ctx),
+        Node::ClassVariableWriteNode { .. } => format_variable_write(node, ctx),
+        Node::GlobalVariableWriteNode { .. } => format_variable_write(node, ctx),
+        Node::ConstantWriteNode { .. } => format_variable_write(node, ctx),
+        Node::MultiWriteNode { .. } => format_multi_write(node, ctx),
         Node::IfNode { .. } => format_if(node, ctx),
         Node::UnlessNode { .. } => format_unless(node, ctx),
         Node::WhileNode { .. } => format_while(node, ctx),
@@ -835,6 +839,66 @@ fn format_instance_variable_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     Doc::Concat(vec![Doc::Text(format!("{name} = ")), value])
 }
 
+/// Generic name = value formatter for @@var, $var, CONST
+fn format_variable_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let (name, value) = match node {
+        Node::ClassVariableWriteNode { .. } => {
+            let w = node.as_class_variable_write_node().unwrap();
+            (
+                String::from_utf8_lossy(w.name().as_slice()).into_owned(),
+                w.value(),
+            )
+        }
+        Node::GlobalVariableWriteNode { .. } => {
+            let w = node.as_global_variable_write_node().unwrap();
+            (
+                String::from_utf8_lossy(w.name().as_slice()).into_owned(),
+                w.value(),
+            )
+        }
+        Node::ConstantWriteNode { .. } => {
+            let w = node.as_constant_write_node().unwrap();
+            (
+                String::from_utf8_lossy(w.name().as_slice()).into_owned(),
+                w.value(),
+            )
+        }
+        _ => unreachable!(),
+    };
+
+    Doc::Concat(vec![
+        Doc::Text(format!("{name} = ")),
+        format_node(&value, ctx),
+    ])
+}
+
+fn format_multi_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let mw = node.as_multi_write_node().unwrap();
+
+    let mut targets: Vec<Doc> = Vec::new();
+    for left in &mw.lefts() {
+        targets.push(format_node(&left, ctx));
+    }
+    if let Some(rest) = mw.rest() {
+        targets.push(format_node(&rest, ctx));
+    }
+    for right in &mw.rights() {
+        targets.push(format_node(&right, ctx));
+    }
+
+    let mut parts = Vec::new();
+    for (i, t) in targets.into_iter().enumerate() {
+        if i > 0 {
+            parts.push(Doc::Text(", ".into()));
+        }
+        parts.push(t);
+    }
+    parts.push(Doc::Text(" = ".into()));
+    parts.push(format_node(&mw.value(), ctx));
+
+    Doc::Concat(parts)
+}
+
 fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let if_node = node.as_if_node().unwrap();
 
@@ -1123,9 +1187,10 @@ fn format_lambda(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let array = node.as_array_node().unwrap();
 
-    // %w, %i etc. or implicit array — fallback to source
+    // No brackets: implicit array (e.g. RHS of multi-assign)
     if array.opening_loc().is_none() {
-        return Doc::Text(source_text(node));
+        let elements: Vec<Doc> = array.elements().iter().map(|e| format_node(&e, ctx)).collect();
+        return Doc::Group(Box::new(format_arg_list(&elements)));
     }
 
     let opening = String::from_utf8_lossy(array.opening_loc().unwrap().as_slice()).into_owned();

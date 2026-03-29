@@ -164,4 +164,9 @@ mod tests {
     fn snapshot_control_flow() {
         snapshot_test("control_flow.rb");
     }
+
+    #[test]
+    fn snapshot_assignments() {
+        snapshot_test("assignments.rb");
+    }
 }
