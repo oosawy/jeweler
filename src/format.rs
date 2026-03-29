@@ -2,21 +2,47 @@ use ruby_prism::Node;
 
 use crate::ir::Doc;
 
-pub fn format_node(node: &Node<'_>, source: &[u8]) -> Doc {
+pub struct CommentInfo {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+pub struct FormatContext<'a> {
+    pub source: &'a [u8],
+    pub comments: Vec<CommentInfo>,
+}
+
+impl FormatContext<'_> {
+    fn comments_in_range(&self, from: usize, to: usize) -> Vec<&CommentInfo> {
+        self.comments
+            .iter()
+            .filter(|c| c.start >= from && c.end <= to)
+            .collect()
+    }
+}
+
+pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     match node {
         Node::ProgramNode { .. } => {
             let node = node.as_program_node().unwrap();
-            format_statements(&node.statements().body(), source)
+            let body = node.statements().body();
+            let mut parts = Vec::new();
+            if let Some(first) = body.first() {
+                emit_leading_gap(&mut parts, 0, first.location().start_offset(), ctx);
+            }
+            parts.push(format_statements(&body, ctx));
+            Doc::Concat(parts)
         }
         Node::StatementsNode { .. } => {
             let node = node.as_statements_node().unwrap();
-            format_statements(&node.body(), source)
+            format_statements(&node.body(), ctx)
         }
-        Node::ClassNode { .. } => format_class(node, source),
-        Node::DefNode { .. } => format_def(node, source),
-        Node::CallNode { .. } => format_call(node, source),
-        Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, source),
-        Node::IfNode { .. } => format_if(node, source),
+        Node::ClassNode { .. } => format_class(node, ctx),
+        Node::DefNode { .. } => format_def(node, ctx),
+        Node::CallNode { .. } => format_call(node, ctx),
+        Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
+        Node::IfNode { .. } => format_if(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -26,7 +52,74 @@ fn source_text(node: &Node<'_>) -> String {
     String::from_utf8_lossy(loc.as_slice()).into_owned()
 }
 
-fn format_statements(body: &ruby_prism::NodeList<'_>, source: &[u8]) -> Doc {
+// ---------------------------------------------------------------------------
+// Gap helpers — emit Hardlines and comments between two source offsets
+// ---------------------------------------------------------------------------
+
+/// Emit a Hardline, plus an extra one if there was a blank line in source.
+fn emit_newlines(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatContext) {
+    if from >= to {
+        parts.push(Doc::Hardline);
+        return;
+    }
+    let between = &ctx.source[from..to];
+    let newline_count = between.iter().filter(|&&b| b == b'\n').count();
+    parts.push(Doc::Hardline);
+    if newline_count > 1 {
+        parts.push(Doc::Hardline);
+    }
+}
+
+/// Emit comments in a gap between two positions.
+/// Always emits at least one Hardline (as a separator before the next item).
+fn emit_gap(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatContext) {
+    if from >= to {
+        parts.push(Doc::Hardline);
+        return;
+    }
+    let comments = ctx.comments_in_range(from, to);
+    let mut last = from;
+    for comment in &comments {
+        emit_newlines(parts, last, comment.start, ctx);
+        parts.push(Doc::Text(comment.text.clone()));
+        last = comment.end;
+    }
+    emit_newlines(parts, last, to, ctx);
+}
+
+/// Emit leading comments before the first item (no initial Hardline).
+fn emit_leading_gap(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatContext) {
+    let comments = ctx.comments_in_range(from, to);
+    if comments.is_empty() {
+        return;
+    }
+    let mut last = from;
+    for (i, comment) in comments.iter().enumerate() {
+        if i > 0 {
+            emit_newlines(parts, last, comment.start, ctx);
+        }
+        parts.push(Doc::Text(comment.text.clone()));
+        last = comment.end;
+    }
+    emit_newlines(parts, last, to, ctx);
+}
+
+/// Emit trailing comments after the last item (Hardline before each comment).
+fn emit_trailing_gap(parts: &mut Vec<Doc>, from: usize, to: usize, ctx: &FormatContext) {
+    let comments = ctx.comments_in_range(from, to);
+    let mut last = from;
+    for comment in &comments {
+        emit_newlines(parts, last, comment.start, ctx);
+        parts.push(Doc::Text(comment.text.clone()));
+        last = comment.end;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Node formatters
+// ---------------------------------------------------------------------------
+
+fn format_statements(body: &ruby_prism::NodeList<'_>, ctx: &FormatContext) -> Doc {
     let nodes: Vec<_> = body.iter().collect();
     if nodes.is_empty() {
         return Doc::Concat(vec![]);
@@ -34,21 +127,48 @@ fn format_statements(body: &ruby_prism::NodeList<'_>, source: &[u8]) -> Doc {
     let mut parts: Vec<Doc> = Vec::new();
     for (i, node) in nodes.iter().enumerate() {
         if i > 0 {
-            let prev_end = nodes[i - 1].location().end_offset();
-            let cur_start = node.location().start_offset();
-            let between = &source[prev_end..cur_start];
-            let newline_count = between.iter().filter(|&&b| b == b'\n').count();
-            parts.push(Doc::Hardline);
-            if newline_count > 1 {
-                parts.push(Doc::Hardline);
-            }
+            emit_gap(
+                &mut parts,
+                nodes[i - 1].location().end_offset(),
+                node.location().start_offset(),
+                ctx,
+            );
         }
-        parts.push(format_node(node, source));
+        parts.push(format_node(node, ctx));
     }
     Doc::Concat(parts)
 }
 
-fn format_class(node: &Node<'_>, source: &[u8]) -> Doc {
+fn format_body(
+    parts: &mut Vec<Doc>,
+    body: Option<Node<'_>>,
+    header_end: usize,
+    end_kw_start: usize,
+    ctx: &FormatContext,
+) {
+    if let Some(body) = body {
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, header_end, body.location().start_offset(), ctx);
+        body_parts.push(format_node(&body, ctx));
+        emit_trailing_gap(&mut body_parts, body.location().end_offset(), end_kw_start, ctx);
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    } else {
+        // No body — still emit comments (e.g. `class Foo; # TODO; end`)
+        let comments = ctx.comments_in_range(header_end, end_kw_start);
+        if !comments.is_empty() {
+            let mut body_parts = Vec::new();
+            let mut last = header_end;
+            for comment in &comments {
+                emit_newlines(&mut body_parts, last, comment.start, ctx);
+                body_parts.push(Doc::Text(comment.text.clone()));
+                last = comment.end;
+            }
+            parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+        }
+    }
+}
+
+fn format_class(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let class = node.as_class_node().unwrap();
     let name = source_text(&class.constant_path());
 
@@ -57,22 +177,21 @@ fn format_class(node: &Node<'_>, source: &[u8]) -> Doc {
         header.push_str(&format!(" < {}", source_text(&superclass)));
     }
 
+    let header_end = class
+        .superclass()
+        .map(|s| s.location().end_offset())
+        .unwrap_or_else(|| class.constant_path().location().end_offset());
+    let end_kw_start = class.end_keyword_loc().start_offset();
+
     let mut parts = vec![Doc::Text(header)];
-
-    if let Some(body) = class.body() {
-        parts.push(Doc::Indent(Box::new(Doc::Concat(vec![
-            Doc::Hardline,
-            format_node(&body, source),
-        ]))));
-    }
-
+    format_body(&mut parts, class.body(), header_end, end_kw_start, ctx);
     parts.push(Doc::Hardline);
     parts.push(Doc::Text("end".into()));
 
     Doc::Concat(parts)
 }
 
-fn format_def(node: &Node<'_>, source: &[u8]) -> Doc {
+fn format_def(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let def = node.as_def_node().unwrap();
     let name = String::from_utf8_lossy(def.name().as_slice()).into_owned();
 
@@ -84,17 +203,23 @@ fn format_def(node: &Node<'_>, source: &[u8]) -> Doc {
         header.push(')');
     }
 
+    let header_end = def
+        .rparen_loc()
+        .map(|l| l.end_offset())
+        .or_else(|| def.parameters().map(|p| p.location().end_offset()))
+        .unwrap_or_else(|| def.name_loc().end_offset());
+
     let mut parts = vec![Doc::Text(header)];
 
-    if let Some(body) = def.body() {
-        parts.push(Doc::Indent(Box::new(Doc::Concat(vec![
-            Doc::Hardline,
-            format_node(&body, source),
-        ]))));
+    if let Some(end_kw) = def.end_keyword_loc() {
+        format_body(&mut parts, def.body(), header_end, end_kw.start_offset(), ctx);
+        parts.push(Doc::Hardline);
+        parts.push(Doc::Text("end".into()));
+    } else if let Some(body) = def.body() {
+        // Endless method: def foo = expr
+        parts.push(Doc::Text(" = ".into()));
+        parts.push(format_node(&body, ctx));
     }
-
-    parts.push(Doc::Hardline);
-    parts.push(Doc::Text("end".into()));
 
     Doc::Concat(parts)
 }
@@ -122,13 +247,16 @@ fn format_params(params: &ruby_prism::ParametersNode<'_>) -> String {
     names.join(", ")
 }
 
-fn format_call(node: &Node<'_>, source: &[u8]) -> Doc {
+fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let call = node.as_call_node().unwrap();
     let name = String::from_utf8_lossy(call.name().as_slice()).into_owned();
 
     // Operators like +, -, ==, etc. (no call operator, has receiver)
-    if call.call_operator_loc().is_none() && call.receiver().is_some() && call.message_loc().is_some() {
-        return format_operator_call(&call, &name, source);
+    if call.call_operator_loc().is_none()
+        && call.receiver().is_some()
+        && call.message_loc().is_some()
+    {
+        return format_operator_call(&call, &name, ctx);
     }
 
     // No message_loc means something like `!x` or `~x`
@@ -140,7 +268,7 @@ fn format_call(node: &Node<'_>, source: &[u8]) -> Doc {
 
     // receiver.method or method
     if let Some(receiver) = call.receiver() {
-        parts.push(format_node(&receiver, source));
+        parts.push(format_node(&receiver, ctx));
         let op = call
             .call_operator_loc()
             .map(|loc| String::from_utf8_lossy(loc.as_slice()).into_owned())
@@ -153,7 +281,11 @@ fn format_call(node: &Node<'_>, source: &[u8]) -> Doc {
     // Arguments
     if let Some(args) = call.arguments() {
         let has_parens = call.opening_loc().is_some();
-        let arg_docs: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, source)).collect();
+        let arg_docs: Vec<Doc> = args
+            .arguments()
+            .iter()
+            .map(|a| format_node(&a, ctx))
+            .collect();
 
         if has_parens {
             parts.push(format_paren_args(&arg_docs));
@@ -175,12 +307,16 @@ fn format_call(node: &Node<'_>, source: &[u8]) -> Doc {
     Doc::Concat(parts)
 }
 
-fn format_operator_call(call: &ruby_prism::CallNode<'_>, name: &str, source: &[u8]) -> Doc {
-    let receiver = format_node(&call.receiver().unwrap(), source);
+fn format_operator_call(call: &ruby_prism::CallNode<'_>, name: &str, ctx: &FormatContext) -> Doc {
+    let receiver = format_node(&call.receiver().unwrap(), ctx);
     let mut parts = vec![receiver, Doc::Text(format!(" {name} "))];
 
     if let Some(args) = call.arguments() {
-        let arg_list: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, source)).collect();
+        let arg_list: Vec<Doc> = args
+            .arguments()
+            .iter()
+            .map(|a| format_node(&a, ctx))
+            .collect();
         if let Some(first) = arg_list.into_iter().next() {
             parts.push(first);
         }
@@ -215,51 +351,52 @@ fn format_paren_args(arg_docs: &[Doc]) -> Doc {
     ])))
 }
 
-fn format_local_variable_write(node: &Node<'_>, source: &[u8]) -> Doc {
+fn format_local_variable_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let write = node.as_local_variable_write_node().unwrap();
     let name = String::from_utf8_lossy(write.name().as_slice()).into_owned();
-    let value = format_node(&write.value(), source);
+    let value = format_node(&write.value(), ctx);
 
-    Doc::Concat(vec![
-        Doc::Text(format!("{name} = ")),
-        value,
-    ])
+    Doc::Concat(vec![Doc::Text(format!("{name} = ")), value])
 }
 
-fn format_if(node: &Node<'_>, source: &[u8]) -> Doc {
+fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let if_node = node.as_if_node().unwrap();
+    let predicate = format_node(&if_node.predicate(), ctx);
 
-    let predicate = format_node(&if_node.predicate(), source);
-
-    let mut parts = vec![
-        Doc::Text("if ".into()),
-        predicate,
-    ];
+    let mut parts = vec![Doc::Text("if ".into()), predicate];
 
     if let Some(stmts) = if_node.statements() {
-        parts.push(Doc::Indent(Box::new(Doc::Concat(vec![
-            Doc::Hardline,
-            format_node(&stmts.as_node(), source),
-        ]))));
+        let gap_start = if_node
+            .then_keyword_loc()
+            .map(|l| l.end_offset())
+            .unwrap_or_else(|| if_node.predicate().location().end_offset());
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, gap_start, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
 
     if let Some(subsequent) = if_node.subsequent() {
-        parts.push(Doc::Hardline);
+        let gap_from = if_node
+            .statements()
+            .map(|s| s.location().end_offset())
+            .unwrap_or_else(|| if_node.predicate().location().end_offset());
+        emit_gap(&mut parts, gap_from, subsequent.location().start_offset(), ctx);
+
         match &subsequent {
             Node::ElseNode { .. } => {
                 let else_node = subsequent.as_else_node().unwrap();
                 parts.push(Doc::Text("else".into()));
                 if let Some(stmts) = else_node.statements() {
-                    parts.push(Doc::Indent(Box::new(Doc::Concat(vec![
-                        Doc::Hardline,
-                        format_node(&stmts.as_node(), source),
-                    ]))));
+                    let else_kw_end = else_node.else_keyword_loc().end_offset();
+                    let mut body_parts = Vec::new();
+                    emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+                    body_parts.push(format_node(&stmts.as_node(), ctx));
+                    parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
                 }
             }
             Node::IfNode { .. } => {
-                // elsif
-                let elsif = format_if(&subsequent, source);
-                // Replace leading "if" with "elsif"
+                let elsif = format_if(&subsequent, ctx);
                 if let Doc::Concat(mut inner) = elsif {
                     if let Some(Doc::Text(t)) = inner.first_mut() {
                         if t.starts_with("if ") {
@@ -270,7 +407,6 @@ fn format_if(node: &Node<'_>, source: &[u8]) -> Doc {
                     if let Some(Doc::Text(t)) = inner.last() {
                         if t == "end" {
                             inner.pop();
-                            // Also remove the Hardline before "end"
                             if let Some(Doc::Hardline) = inner.last() {
                                 inner.pop();
                             }
