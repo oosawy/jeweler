@@ -128,15 +128,44 @@ fn parse_args() -> Opts {
 }
 
 fn resolve_config(opts: &Opts) -> Config {
+    // Determine the config search directory.
+    // Prefer the first non-stdin file's directory so that running
+    //   jeweler /project/lib/a.rb
+    // from outside the repo still picks up /project/.jeweler.toml.
+    let search_dir = opts
+        .files
+        .iter()
+        .find(|f| f.as_str() != "-")
+        .and_then(|f| {
+            let p = std::path::Path::new(f.as_str());
+            let resolved = if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                std::env::current_dir().ok()?.join(p)
+            };
+            // If it's a directory use it directly; otherwise use its parent.
+            if resolved.is_dir() {
+                Some(resolved)
+            } else {
+                resolved.parent().map(|p| p.to_path_buf())
+            }
+        })
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| ".".into()));
+
+    // Load .jeweler.toml (or fall back to default).
+    let mut config = Config::load(&search_dir);
+
+    // Apply -C overrides on top.
+    // If -C starts with a preset name, that preset replaces the base config;
+    // remaining key=value pairs are then applied over it.
     if let Some(ref s) = opts.config_str {
-        Config::parse(s).unwrap_or_else(|e| {
+        config.apply_overrides(s).unwrap_or_else(|e| {
             eprintln!("error: bad -C value: {e}");
             process::exit(1);
-        })
-    } else {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
-        Config::load(&cwd)
+        });
     }
+
+    config
 }
 
 fn expand_globs(patterns: &[String]) -> Vec<String> {
@@ -146,6 +175,32 @@ fn expand_globs(patterns: &[String]) -> Vec<String> {
             paths.push("-".to_string());
             continue;
         }
+
+        // If the argument is an existing directory, expand it to all .rb files
+        // beneath it so that `jeweler lib/` works as expected.
+        if std::path::Path::new(pattern).is_dir() {
+            let dir_pattern = format!("{}/**/*.rb", pattern.trim_end_matches('/'));
+            match glob::glob(&dir_pattern) {
+                Ok(entries) => {
+                    let mut matched = false;
+                    for entry in entries {
+                        match entry {
+                            Ok(path) => {
+                                paths.push(path.to_string_lossy().into_owned());
+                                matched = true;
+                            }
+                            Err(e) => eprintln!("error: glob: {e}"),
+                        }
+                    }
+                    if !matched {
+                        eprintln!("warning: no .rb files found in: {pattern}");
+                    }
+                }
+                Err(e) => eprintln!("error: bad pattern {dir_pattern}: {e}"),
+            }
+            continue;
+        }
+
         match glob::glob(pattern) {
             Ok(entries) => {
                 let mut matched = false;
@@ -162,7 +217,7 @@ fn expand_globs(patterns: &[String]) -> Vec<String> {
                     if pattern.contains('*') || pattern.contains('?') {
                         eprintln!("warning: no files matched: {pattern}");
                     } else {
-                        // Not a glob, treat as literal path
+                        // Not a glob pattern, treat as literal file path
                         paths.push(pattern.clone());
                     }
                 }

@@ -71,27 +71,42 @@ impl Config {
     }
 
     /// Parse a CLI config string: `[preset,]key=value,...`
+    #[cfg(test)]
     pub fn parse(s: &str) -> Result<Self, String> {
+        let mut config = Self::default();
+        config.apply_overrides(s)?;
+        Ok(config)
+    }
+
+    /// Apply a CLI override string (`[preset,]key=value,...`) on top of `self`.
+    ///
+    /// If the string starts with a preset name, `self` is replaced with that
+    /// preset first, then any key=value pairs are applied.
+    pub fn apply_overrides(&mut self, s: &str) -> Result<(), String> {
         let parts: Vec<&str> = s.split(',').collect();
         if parts.is_empty() {
-            return Ok(Self::default());
+            return Ok(());
         }
-
-        let (mut config, start) = match parts[0] {
-            "" | "rubocop" => (Self::rubocop(), 1),
-            "standard" => (Self::standard(), 1),
-            _ if parts[0].contains('=') => (Self::default(), 0),
-            other => return Err(format!("unknown preset: {other}")),
+        let start = match parts[0] {
+            "" => 1,
+            "rubocop" => {
+                *self = Self::rubocop();
+                1
+            }
+            "standard" => {
+                *self = Self::standard();
+                1
+            }
+            p if !p.contains('=') => return Err(format!("unknown preset: {p}")),
+            _ => 0,
         };
-
         for &part in &parts[start..] {
             let (key, val) = part
                 .split_once('=')
                 .ok_or_else(|| format!("expected key=value: {part}"))?;
-            config.apply_option(key, val)?;
+            self.apply_option(key, val)?;
         }
-
-        Ok(config)
+        Ok(())
     }
 
     /// Load config from `.jeweler.toml`, searching from `start_dir` upward.
@@ -118,7 +133,7 @@ impl Config {
         toml.into_config()
     }
 
-    fn apply_option(&mut self, key: &str, val: &str) -> Result<(), String> {
+    pub fn apply_option(&mut self, key: &str, val: &str) -> Result<(), String> {
         match key {
             "indent_width" => {
                 self.indent_width =
