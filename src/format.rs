@@ -1,8 +1,8 @@
 use ruby_prism::Node;
 
 use crate::config::{
-    BlockDelimiters, Config, FrozenStringLiteral, HashBraces, HashSyntax, MethodChainDotStyle,
-    StringQuotes, TrailingComma,
+    ArgumentAlignment, BlockDelimiters, Config, FrozenStringLiteral, HashBraces, HashSyntax,
+    MethodChainDotStyle, MethodChainStyle, StringQuotes, TrailingComma,
 };
 use crate::ir::Doc;
 
@@ -372,16 +372,18 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         parts.push(format_node(&receiver, ctx));
     }
 
-    parts.push(Doc::Text(name));
-    format_call_args_and_block(&call, &mut parts, ctx);
+    parts.push(Doc::Text(name.clone()));
+    format_call_args_and_block(&call, &mut parts, name.len(), ctx);
 
     Doc::Concat(parts)
 }
 
 /// Append arguments (with parens or space-separated) and block to parts.
+/// `call_width`: chars before the opening paren (for aligned mode).
 fn format_call_args_and_block(
     call: &ruby_prism::CallNode<'_>,
     parts: &mut Vec<Doc>,
+    call_width: usize,
     ctx: &FormatContext,
 ) {
     if let Some(args) = call.arguments() {
@@ -393,7 +395,7 @@ fn format_call_args_and_block(
             .collect();
 
         if has_parens {
-            parts.push(format_paren_args(&arg_docs, ctx));
+            parts.push(format_paren_args(&arg_docs, call_width, ctx));
         } else {
             parts.push(Doc::Text(" ".into()));
             parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
@@ -436,7 +438,7 @@ fn format_method_chain(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         let name = String::from_utf8_lossy(call.name().as_slice()).into_owned();
 
         let mut call_doc = Vec::new();
-        format_call_args_and_block(&call, &mut call_doc, ctx);
+        format_call_args_and_block(&call, &mut call_doc, name.len(), ctx);
 
         let receiver = call.receiver().unwrap();
         let receiver_doc = collect_chain(&receiver, segments, ctx);
@@ -489,10 +491,32 @@ fn format_method_chain(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         chain_parts.extend(seg.call_doc.clone());
     }
 
+    let wrap: Box<dyn Fn(Doc) -> Doc> = match ctx.config.method_chain {
+        MethodChainStyle::Indented => Box::new(|d| Doc::Indent(Box::new(d))),
+        MethodChainStyle::Aligned => {
+            // Align to the receiver width (where the first `.` is)
+            let receiver_width = measure_doc_width(&receiver_parts);
+            Box::new(move |d| Doc::Align(receiver_width, Box::new(d)))
+        }
+    };
+
     Doc::Concat(vec![
         Doc::Concat(receiver_parts),
-        Doc::Group(Box::new(Doc::Indent(Box::new(Doc::Concat(chain_parts))))),
+        Doc::Group(Box::new(wrap(Doc::Concat(chain_parts)))),
     ])
+}
+
+/// Estimate the flat width of a list of Doc nodes (for alignment).
+fn measure_doc_width(docs: &[Doc]) -> usize {
+    let mut w = 0;
+    for d in docs {
+        match d {
+            Doc::Text(s) => w += s.len(),
+            Doc::Concat(inner) => w += measure_doc_width(inner),
+            _ => {}
+        }
+    }
+    w
 }
 
 fn format_operator_call(call: &ruby_prism::CallNode<'_>, name: &str, ctx: &FormatContext) -> Doc {
@@ -539,15 +563,30 @@ fn format_arg_list_with_trailing(args: &[Doc], trailing_comma: bool) -> Doc {
 }
 
 /// Format parenthesized arguments: `(arg1, arg2)` or multi-line with indentation.
-fn format_paren_args(arg_docs: &[Doc], ctx: &FormatContext) -> Doc {
+/// `call_width`: number of chars before the `(`, used for aligned style.
+fn format_paren_args(arg_docs: &[Doc], call_width: usize, ctx: &FormatContext) -> Doc {
     let tc = ctx.config.trailing_comma == TrailingComma::Multiline;
     let inner = format_arg_list_with_trailing(arg_docs, tc);
-    Doc::Group(Box::new(Doc::Concat(vec![
-        Doc::Text("(".into()),
-        Doc::Indent(Box::new(Doc::Concat(vec![Doc::Softline, inner]))),
-        Doc::Softline,
-        Doc::Text(")".into()),
-    ])))
+
+    match ctx.config.argument_alignment {
+        ArgumentAlignment::Fixed => {
+            Doc::Group(Box::new(Doc::Concat(vec![
+                Doc::Text("(".into()),
+                Doc::Indent(Box::new(Doc::Concat(vec![Doc::Softline, inner]))),
+                Doc::Softline,
+                Doc::Text(")".into()),
+            ])))
+        }
+        ArgumentAlignment::Aligned => {
+            // Align to column after "("
+            let col = call_width + 1; // +1 for "("
+            Doc::Group(Box::new(Doc::Concat(vec![
+                Doc::Text("(".into()),
+                Doc::Align(col, Box::new(inner)),
+                Doc::Text(")".into()),
+            ])))
+        }
+    }
 }
 
 fn format_case(node: &Node<'_>, ctx: &FormatContext) -> Doc {

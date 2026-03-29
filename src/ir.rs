@@ -13,5 +13,7 @@ pub enum Doc {
     },
     Group(Box<Doc>),
     Indent(Box<Doc>),
+    /// Indent to an absolute column position.
+    Align(usize, Box<Doc>),
     Concat(Vec<Doc>),
 }

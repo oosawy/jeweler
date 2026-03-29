@@ -8,6 +8,7 @@ enum Mode {
 }
 
 struct PrintCommand<'a> {
+    /// Indentation in number of spaces (not levels).
     indent: usize,
     mode: Mode,
     doc: &'a Doc,
@@ -33,11 +34,10 @@ pub fn print(doc: &Doc, config: &Config) -> String {
             }
             Doc::Hardline => {
                 out.push('\n');
-                let spaces = cmd.indent * indent_width;
-                for _ in 0..spaces {
+                for _ in 0..cmd.indent {
                     out.push(' ');
                 }
-                pos = spaces;
+                pos = cmd.indent;
             }
             Doc::Line => {
                 if cmd.mode == Mode::Flat {
@@ -45,11 +45,10 @@ pub fn print(doc: &Doc, config: &Config) -> String {
                     pos += 1;
                 } else {
                     out.push('\n');
-                    let spaces = cmd.indent * indent_width;
-                    for _ in 0..spaces {
+                    for _ in 0..cmd.indent {
                         out.push(' ');
                     }
-                    pos = spaces;
+                    pos = cmd.indent;
                 }
             }
             Doc::Softline => {
@@ -57,11 +56,10 @@ pub fn print(doc: &Doc, config: &Config) -> String {
                     // nothing
                 } else {
                     out.push('\n');
-                    let spaces = cmd.indent * indent_width;
-                    for _ in 0..spaces {
+                    for _ in 0..cmd.indent {
                         out.push(' ');
                     }
-                    pos = spaces;
+                    pos = cmd.indent;
                 }
             }
             Doc::IfBreak { flat, break_ } => {
@@ -87,7 +85,14 @@ pub fn print(doc: &Doc, config: &Config) -> String {
             }
             Doc::Indent(inner) => {
                 cmds.push(PrintCommand {
-                    indent: cmd.indent + 1,
+                    indent: cmd.indent + indent_width,
+                    mode: cmd.mode,
+                    doc: inner,
+                });
+            }
+            Doc::Align(col, inner) => {
+                cmds.push(PrintCommand {
+                    indent: *col,
                     mode: cmd.mode,
                     doc: inner,
                 });
@@ -143,10 +148,9 @@ fn measure_flat(doc: &Doc, start: usize, line_length: usize) -> usize {
                 return line_length + 1;
             }
             Doc::IfBreak { flat, .. } => {
-                // In measure_flat, we're always measuring flat mode
                 stack.push(flat);
             }
-            Doc::Group(inner) | Doc::Indent(inner) => {
+            Doc::Group(inner) | Doc::Indent(inner) | Doc::Align(_, inner) => {
                 stack.push(inner);
             }
             Doc::Concat(docs) => {
