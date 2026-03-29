@@ -35,7 +35,7 @@ impl Default for Config {
             line_length: Some(120),
             string_quotes: StringQuotes::Preserve,
             frozen_string_literal: FrozenStringLiteral::Never,
-            hash_braces: HashBraces::NoSpace,
+            hash_braces: HashBraces::Space,
             hash_syntax: HashSyntax::Preserve,
             trailing_comma: TrailingComma::Never,
             block_delimiters: BlockDelimiters::Preserve,

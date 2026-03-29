@@ -1,6 +1,6 @@
 use ruby_prism::Node;
 
-use crate::config::{Config, MethodChainDotStyle};
+use crate::config::{Config, FrozenStringLiteral, HashBraces, MethodChainDotStyle};
 use crate::ir::Doc;
 
 pub struct CommentInfo {
@@ -31,6 +31,21 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             let node = node.as_program_node().unwrap();
             let body = node.statements().body();
             let mut parts = Vec::new();
+
+            // frozen_string_literal magic comment
+            if ctx.config.frozen_string_literal == FrozenStringLiteral::Always {
+                let already_has = ctx.comments.iter().any(|c| {
+                    c.text.contains("frozen_string_literal")
+                });
+                if !already_has {
+                    parts.push(Doc::Text("# frozen_string_literal: true".into()));
+                    parts.push(Doc::Hardline);
+                    if body.first().is_some() || !ctx.comments.is_empty() {
+                        parts.push(Doc::Hardline);
+                    }
+                }
+            }
+
             if let Some(first) = body.first() {
                 emit_leading_gap(&mut parts, 0, first.location().start_offset(), ctx);
             }
@@ -1239,14 +1254,16 @@ fn format_hash(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     }
 
     let inner = format_arg_list(&elements);
+    let space = ctx.config.hash_braces == HashBraces::Space;
+    let sep = if space { Doc::Line } else { Doc::Softline };
     Doc::Concat(vec![
         Doc::Text("{".into()),
         Doc::Group(Box::new(Doc::Concat(vec![
             Doc::Indent(Box::new(Doc::Concat(vec![
-                Doc::Line,
+                sep.clone(),
                 inner,
             ]))),
-            Doc::Line,
+            sep,
         ]))),
         Doc::Text("}".into()),
     ])
