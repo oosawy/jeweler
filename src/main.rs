@@ -69,4 +69,9 @@ mod tests {
     fn snapshot_comments() {
         snapshot_test("comments.rb");
     }
+
+    #[test]
+    fn snapshot_block() {
+        snapshot_test("block.rb");
+    }
 }

@@ -41,6 +41,7 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::ClassNode { .. } => format_class(node, ctx),
         Node::DefNode { .. } => format_def(node, ctx),
         Node::CallNode { .. } => format_call(node, ctx),
+        Node::BlockNode { .. } => format_block(node, ctx),
         Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
         Node::IfNode { .. } => format_if(node, ctx),
         _ => Doc::Text(source_text(node)),
@@ -301,7 +302,7 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     // Block
     if let Some(block) = call.block() {
         parts.push(Doc::Text(" ".into()));
-        parts.push(Doc::Text(source_text(&block)));
+        parts.push(format_block(&block, ctx));
     }
 
     Doc::Concat(parts)
@@ -349,6 +350,42 @@ fn format_paren_args(arg_docs: &[Doc]) -> Doc {
         Doc::Softline,
         Doc::Text(")".into()),
     ])))
+}
+
+fn format_block(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let block = node.as_block_node().unwrap();
+    let opening = String::from_utf8_lossy(block.opening_loc().as_slice()).into_owned();
+    let closing = String::from_utf8_lossy(block.closing_loc().as_slice()).into_owned();
+    let is_do_end = opening == "do";
+
+    let mut parts = Vec::new();
+    parts.push(Doc::Text(opening));
+
+    // Block parameters: |x, y|
+    if let Some(params) = block.parameters() {
+        parts.push(Doc::Text(format!(" {}", source_text(&params))));
+    }
+
+    if is_do_end {
+        let header_end = block
+            .parameters()
+            .map(|p| p.location().end_offset())
+            .unwrap_or_else(|| block.opening_loc().end_offset());
+        let end_kw_start = block.closing_loc().start_offset();
+        format_body(&mut parts, block.body(), header_end, end_kw_start, ctx);
+        parts.push(Doc::Hardline);
+        parts.push(Doc::Text(closing));
+    } else {
+        // Brace block: { ... }
+        if let Some(body) = block.body() {
+            parts.push(Doc::Text(" ".into()));
+            parts.push(format_node(&body, ctx));
+            parts.push(Doc::Text(" ".into()));
+        }
+        parts.push(Doc::Text(closing));
+    }
+
+    Doc::Concat(parts)
 }
 
 fn format_local_variable_write(node: &Node<'_>, ctx: &FormatContext) -> Doc {
