@@ -159,4 +159,9 @@ mod tests {
     fn snapshot_and_or() {
         snapshot_test("and_or.rb");
     }
+
+    #[test]
+    fn snapshot_control_flow() {
+        snapshot_test("control_flow.rb");
+    }
 }

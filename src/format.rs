@@ -67,6 +67,12 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::RangeNode { .. } => format_range(node, ctx),
         Node::AndNode { .. } => format_and_or(node, ctx),
         Node::OrNode { .. } => format_and_or(node, ctx),
+        Node::ReturnNode { .. } => format_keyword_with_args(node, "return", ctx),
+        Node::BreakNode { .. } => format_keyword_with_args(node, "break", ctx),
+        Node::NextNode { .. } => format_keyword_with_args(node, "next", ctx),
+        Node::YieldNode { .. } => format_yield(node, ctx),
+        Node::SuperNode { .. } => format_super(node, ctx),
+        Node::RescueModifierNode { .. } => format_rescue_modifier(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -1249,6 +1255,79 @@ fn format_range(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         parts.push(format_node(&right, ctx));
     }
     Doc::Concat(parts)
+}
+
+fn format_keyword_with_args(node: &Node<'_>, keyword: &str, ctx: &FormatContext) -> Doc {
+    let args = match node {
+        Node::ReturnNode { .. } => node.as_return_node().unwrap().arguments(),
+        Node::BreakNode { .. } => node.as_break_node().unwrap().arguments(),
+        Node::NextNode { .. } => node.as_next_node().unwrap().arguments(),
+        _ => unreachable!(),
+    };
+
+    let mut parts = vec![Doc::Text(keyword.into())];
+    if let Some(args) = args {
+        let arg_docs: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, ctx)).collect();
+        parts.push(Doc::Text(" ".into()));
+        parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
+    }
+    Doc::Concat(parts)
+}
+
+fn format_yield(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let y = node.as_yield_node().unwrap();
+    let mut parts = vec![Doc::Text("yield".into())];
+
+    if let Some(args) = y.arguments() {
+        let arg_docs: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, ctx)).collect();
+        if y.lparen_loc().is_some() {
+            parts.push(Doc::Text("(".into()));
+            parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
+            parts.push(Doc::Text(")".into()));
+        } else {
+            parts.push(Doc::Text(" ".into()));
+            parts.push(format_arg_list(&arg_docs));
+        }
+    } else if y.lparen_loc().is_some() {
+        parts.push(Doc::Text("()".into()));
+    }
+
+    Doc::Concat(parts)
+}
+
+fn format_super(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let s = node.as_super_node().unwrap();
+    let mut parts = vec![Doc::Text("super".into())];
+
+    if let Some(args) = s.arguments() {
+        let arg_docs: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, ctx)).collect();
+        if s.lparen_loc().is_some() {
+            parts.push(Doc::Text("(".into()));
+            parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
+            parts.push(Doc::Text(")".into()));
+        } else {
+            parts.push(Doc::Text(" ".into()));
+            parts.push(format_arg_list(&arg_docs));
+        }
+    } else if s.lparen_loc().is_some() {
+        parts.push(Doc::Text("()".into()));
+    }
+
+    if let Some(block) = s.block() {
+        parts.push(Doc::Text(" ".into()));
+        parts.push(format_node(&block, ctx));
+    }
+
+    Doc::Concat(parts)
+}
+
+fn format_rescue_modifier(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let rm = node.as_rescue_modifier_node().unwrap();
+    Doc::Concat(vec![
+        format_node(&rm.expression(), ctx),
+        Doc::Text(" rescue ".into()),
+        format_node(&rm.rescue_expression(), ctx),
+    ])
 }
 
 fn format_and_or(node: &Node<'_>, ctx: &FormatContext) -> Doc {
