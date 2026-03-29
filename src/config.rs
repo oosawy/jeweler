@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct Config {
     // Indentation
     pub indent_width: usize,
@@ -307,28 +306,24 @@ impl TomlConfig {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum ArgumentAlignment {
     Fixed,
     Aligned,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum MethodChainStyle {
     Indented,
     Aligned,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum MethodChainDotStyle {
     Leading,
     Trailing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum StringQuotes {
     Preserve,
     Single,
@@ -336,21 +331,18 @@ pub enum StringQuotes {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum FrozenStringLiteral {
     Never,
     Always,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum HashBraces {
     NoSpace,
     Space,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum HashSyntax {
     Preserve,
     Ruby19,
@@ -358,14 +350,12 @@ pub enum HashSyntax {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum TrailingComma {
     Never,
     Multiline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum BlockDelimiters {
     Preserve,
     Semantic,
