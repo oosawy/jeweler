@@ -1,6 +1,6 @@
 use ruby_prism::Node;
 
-use crate::config::{Config, FrozenStringLiteral, HashBraces, MethodChainDotStyle};
+use crate::config::{Config, FrozenStringLiteral, HashBraces, HashSyntax, MethodChainDotStyle};
 use crate::ir::Doc;
 
 pub struct CommentInfo {
@@ -1271,16 +1271,70 @@ fn format_hash(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
 fn format_assoc(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let assoc = node.as_assoc_node().unwrap();
-    let key = format_node(&assoc.key(), ctx);
+    let key_node = assoc.key();
     let value = format_node(&assoc.value(), ctx);
+    let has_rocket = assoc.operator_loc().is_some();
 
-    if assoc.operator_loc().is_some() {
-        // hash rocket: key => value
-        Doc::Concat(vec![key, Doc::Text(" => ".into()), value])
-    } else {
-        // symbol shorthand: key: value (key includes the colon)
-        Doc::Concat(vec![key, Doc::Text(" ".into()), value])
+    match ctx.config.hash_syntax {
+        HashSyntax::Preserve => {
+            let key = format_node(&key_node, ctx);
+            if has_rocket {
+                Doc::Concat(vec![key, Doc::Text(" => ".into()), value])
+            } else {
+                Doc::Concat(vec![key, Doc::Text(" ".into()), value])
+            }
+        }
+        HashSyntax::Ruby19 => {
+            // Convert :key => value to key: value (only for simple symbol keys)
+            if has_rocket {
+                if let Some(sym) = key_node.as_symbol_node() {
+                    let name = String::from_utf8_lossy(sym.unescaped());
+                    // Only convert if the symbol name is a valid identifier
+                    if is_valid_identifier(&name) {
+                        return Doc::Concat(vec![
+                            Doc::Text(format!("{name}:")),
+                            Doc::Text(" ".into()),
+                            value,
+                        ]);
+                    }
+                }
+            }
+            let key = format_node(&key_node, ctx);
+            if has_rocket {
+                Doc::Concat(vec![key, Doc::Text(" => ".into()), value])
+            } else {
+                Doc::Concat(vec![key, Doc::Text(" ".into()), value])
+            }
+        }
+        HashSyntax::HashRockets => {
+            // Convert key: value to :key => value
+            if !has_rocket {
+                if let Some(sym) = key_node.as_symbol_node() {
+                    let name = String::from_utf8_lossy(sym.unescaped());
+                    return Doc::Concat(vec![
+                        Doc::Text(format!(":{name}")),
+                        Doc::Text(" => ".into()),
+                        value,
+                    ]);
+                }
+            }
+            let key = format_node(&key_node, ctx);
+            if has_rocket {
+                Doc::Concat(vec![key, Doc::Text(" => ".into()), value])
+            } else {
+                Doc::Concat(vec![key, Doc::Text(" ".into()), value])
+            }
+        }
     }
+}
+
+fn is_valid_identifier(s: &str) -> bool {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn format_interpolated_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
