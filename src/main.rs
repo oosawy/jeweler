@@ -9,11 +9,25 @@ use std::{fs, process};
 use config::Config;
 
 #[tracing::instrument(skip_all, fields(bytes = source.len()))]
-fn format_source(source: &[u8], config: &Config) -> String {
+fn format_source(source: &[u8], config: &Config) -> Result<String, Vec<String>> {
     let parsed = {
         let _span = tracing::info_span!("parse").entered();
         ruby_prism::parse(source)
     };
+
+    // Reject structural parse errors ("expected X", "unexpected X") that cause
+    // Prism to synthesize missing nodes, which would result in the formatter
+    // producing output structurally different from the input.
+    // Semantic context errors ("Invalid X without Y") are skipped: Prism still
+    // builds correct AST nodes for them, so the formatter output is safe.
+    let errors: Vec<String> = parsed
+        .errors()
+        .filter(|e| !e.message().starts_with("Invalid"))
+        .map(|e| format!("{}: {}", e.location().start_offset(), e.message()))
+        .collect();
+    if !errors.is_empty() {
+        return Err(errors);
+    }
 
     let (ctx, node) = {
         let _span = tracing::info_span!("build_context").entered();
@@ -40,7 +54,7 @@ fn format_source(source: &[u8], config: &Config) -> String {
     };
 
     let _span = tracing::info_span!("print").entered();
-    printer::print(&doc, config)
+    Ok(printer::print(&doc, config))
 }
 
 #[derive(Default)]
@@ -167,7 +181,16 @@ fn run(opts: Opts) -> i32 {
                 any_error = true;
                 continue;
             }
-            let output = format_source(&source, &config);
+            let output = match format_source(&source, &config) {
+                Ok(s) => s,
+                Err(errors) => {
+                    for e in &errors {
+                        eprintln!("<stdin>:{e}");
+                    }
+                    any_error = true;
+                    continue;
+                }
+            };
 
             if opts.check {
                 if output.as_bytes() != source {
@@ -189,7 +212,16 @@ fn run(opts: Opts) -> i32 {
             }
         };
 
-        let output = format_source(&source, &config);
+        let output = match format_source(&source, &config) {
+            Ok(s) => s,
+            Err(errors) => {
+                for e in &errors {
+                    eprintln!("{file}:{e}");
+                }
+                any_error = true;
+                continue;
+            }
+        };
 
         if opts.check {
             if output.as_bytes() != source {
@@ -260,17 +292,21 @@ mod tests {
         let expected = fs::read_to_string(&expect_path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", expect_path.display()));
 
-        let output = format_source(&input, &config);
+        let output = format_source(&input, &config)
+            .unwrap_or_else(|e| panic!("parse errors in {fixture}: {e:?}"));
         assert_eq!(output, expected, "snapshot mismatch for {fixture}");
 
-        let output2 = format_source(output.as_bytes(), &config);
+        let output2 = format_source(output.as_bytes(), &config)
+            .unwrap_or_else(|e| panic!("idempotency parse errors in {fixture}: {e:?}"));
         assert_eq!(output2, output, "idempotency failure for {fixture}");
     }
 
     /// Format with a config and check idempotency only (no expect file).
     fn idempotency_test(source: &str, config: &Config) {
-        let output = format_source(source.as_bytes(), config);
-        let output2 = format_source(output.as_bytes(), config);
+        let output = format_source(source.as_bytes(), config)
+            .unwrap_or_else(|e| panic!("parse errors: {e:?}"));
+        let output2 = format_source(output.as_bytes(), config)
+            .unwrap_or_else(|e| panic!("idempotency parse errors: {e:?}"));
         assert_eq!(output2, output, "idempotency failure for source:\n{source}");
     }
 
@@ -394,14 +430,14 @@ mod tests {
 y = 'world'
 z = "has #{interpolation}"
 "#, &config);
-        let output = format_source(b"x = 'hello'", &config);
+        let output = format_source(b"x = 'hello'", &config).unwrap();
         assert!(output.contains("\"hello\""), "should convert to double quotes");
     }
 
     #[test]
     fn config_string_quotes_single() {
         let config = Config::parse("rubocop").unwrap();
-        let output = format_source(b"x = \"hello\"", &config);
+        let output = format_source(b"x = \"hello\"", &config).unwrap();
         assert!(output.contains("'hello'"), "should convert to single quotes");
     }
 
@@ -412,7 +448,7 @@ z = "has #{interpolation}"
         idempotency_test("x = [1, 2, 3]\n", &config);
         // Long array that forces multiline
         let long = format!("x = [{}]\n", (1..=30).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
-        let output = format_source(long.as_bytes(), &config);
+        let output = format_source(long.as_bytes(), &config).unwrap();
         // In multiline mode, last element should have trailing comma
         assert!(output.contains(",\n]"), "should have trailing comma before ]");
     }
@@ -420,14 +456,14 @@ z = "has #{interpolation}"
     #[test]
     fn config_hash_syntax_ruby19() {
         let config = Config::parse("rubocop").unwrap();
-        let output = format_source(b"{ :foo => 1, :bar => 2 }", &config);
+        let output = format_source(b"{ :foo => 1, :bar => 2 }", &config).unwrap();
         assert!(output.contains("foo: 1"), "should convert to ruby19 syntax");
     }
 
     #[test]
     fn config_hash_syntax_rockets() {
         let config = Config::parse("rubocop,hash_syntax=hash_rockets").unwrap();
-        let output = format_source(b"{ foo: 1, bar: 2 }", &config);
+        let output = format_source(b"{ foo: 1, bar: 2 }", &config).unwrap();
         assert!(output.contains(":foo =>"), "should convert to hash rocket syntax");
     }
 
@@ -435,24 +471,24 @@ z = "has #{interpolation}"
     fn config_block_delimiters_semantic() {
         let config = Config::parse("rubocop").unwrap();
         // Single-expression do...end → braces
-        let output = format_source(b"items.each do |x| puts x end", &config);
+        let output = format_source(b"items.each do |x| puts x end", &config).unwrap();
         assert!(output.contains("{ |x|"), "single-expr block should use braces");
     }
 
     #[test]
     fn config_hash_braces_no_space() {
         let config = Config::parse("standard").unwrap();
-        let output = format_source(b"{ a: 1 }", &config);
+        let output = format_source(b"{ a: 1 }", &config).unwrap();
         assert!(output.contains("{a: 1}"), "should have no space inside braces");
     }
 
     #[test]
     fn config_frozen_string_literal() {
         let config = Config::parse("rubocop,frozen_string_literal=always").unwrap();
-        let output = format_source(b"x = 1\n", &config);
+        let output = format_source(b"x = 1\n", &config).unwrap();
         assert!(output.starts_with("# frozen_string_literal: true\n"), "should insert magic comment");
         // Idempotency
-        let output2 = format_source(output.as_bytes(), &config);
+        let output2 = format_source(output.as_bytes(), &config).unwrap();
         assert_eq!(output, output2, "should be idempotent with magic comment");
     }
 
@@ -460,7 +496,7 @@ z = "has #{interpolation}"
     fn config_line_length_none() {
         let config = Config::parse("standard").unwrap();
         let long = format!("foo({})\n", (1..=50).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
-        let output = format_source(long.as_bytes(), &config);
+        let output = format_source(long.as_bytes(), &config).unwrap();
         // With line_length=none, should stay on one line
         let lines: Vec<_> = output.trim().lines().collect();
         assert_eq!(lines.len(), 1, "should not break with no line length limit");
