@@ -112,8 +112,12 @@ fn expand_globs(patterns: &[String]) -> Vec<String> {
                     }
                 }
                 if !matched {
-                    // Not a glob, treat as literal path
-                    paths.push(pattern.clone());
+                    if pattern.contains('*') || pattern.contains('?') {
+                        eprintln!("warning: no files matched: {pattern}");
+                    } else {
+                        // Not a glob, treat as literal path
+                        paths.push(pattern.clone());
+                    }
                 }
             }
             Err(e) => {
