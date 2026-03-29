@@ -4,14 +4,8 @@ mod printer;
 
 use std::fs;
 
-fn main() {
-    let path = std::env::args().nth(1).expect("Usage: jeweler <file.rb>");
-    let source = fs::read(&path).expect("Failed to read file");
-
-    let parsed = ruby_prism::parse(&source);
-    for error in parsed.errors() {
-        eprintln!("Parse error: {}", error.message());
-    }
+fn format_source(source: &[u8]) -> String {
+    let parsed = ruby_prism::parse(source);
 
     let comments: Vec<format::CommentInfo> = parsed
         .comments()
@@ -23,11 +17,56 @@ fn main() {
         .collect();
 
     let ctx = format::FormatContext {
-        source: &source,
+        source,
         comments,
     };
 
     let doc = format::format_node(&parsed.node(), &ctx);
-    let output = printer::print(&doc);
+    printer::print(&doc)
+}
+
+fn main() {
+    let path = std::env::args().nth(1).expect("Usage: jeweler <file.rb>");
+    let source = fs::read(&path).expect("Failed to read file");
+
+    let parsed = ruby_prism::parse(&source);
+    for error in parsed.errors() {
+        eprintln!("Parse error: {}", error.message());
+    }
+
+    let output = format_source(&source);
     print!("{output}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn snapshot_test(fixture: &str) {
+        let input_path = Path::new("fixtures").join(fixture);
+        let expect_path = input_path.with_extension("rb.expect");
+
+        let input = fs::read(&input_path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", input_path.display()));
+        let expected = fs::read_to_string(&expect_path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", expect_path.display()));
+
+        let output = format_source(&input);
+        assert_eq!(output, expected, "snapshot mismatch for {fixture}");
+
+        // Idempotency: formatting the output again should produce the same result
+        let output2 = format_source(output.as_bytes());
+        assert_eq!(output2, output, "idempotency failure for {fixture}");
+    }
+
+    #[test]
+    fn snapshot_sample() {
+        snapshot_test("sample.rb");
+    }
+
+    #[test]
+    fn snapshot_comments() {
+        snapshot_test("comments.rb");
+    }
 }
