@@ -114,4 +114,9 @@ mod tests {
     fn snapshot_begin_rescue() {
         snapshot_test("begin_rescue.rb");
     }
+
+    #[test]
+    fn snapshot_while_until() {
+        snapshot_test("while_until.rb");
+    }
 }

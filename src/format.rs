@@ -54,6 +54,8 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::LocalVariableWriteNode { .. } => format_local_variable_write(node, ctx),
         Node::IfNode { .. } => format_if(node, ctx),
         Node::UnlessNode { .. } => format_unless(node, ctx),
+        Node::WhileNode { .. } => format_while(node, ctx),
+        Node::UntilNode { .. } => format_until(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -950,6 +952,74 @@ fn format_unless(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         parts.push(Doc::Hardline);
         parts.push(Doc::Text("end".into()));
     }
+
+    Doc::Concat(parts)
+}
+
+fn format_while(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let w = node.as_while_node().unwrap();
+    let predicate = format_node(&w.predicate(), ctx);
+
+    // Postfix: `expr while cond` (no closing_loc)
+    if w.closing_loc().is_none() {
+        if let Some(stmts) = w.statements() {
+            return Doc::Concat(vec![
+                format_node(&stmts.as_node(), ctx),
+                Doc::Text(" while ".into()),
+                predicate,
+            ]);
+        }
+    }
+
+    let mut parts = vec![Doc::Text("while ".into()), predicate];
+
+    if let Some(stmts) = w.statements() {
+        let header_end = w
+            .do_keyword_loc()
+            .map(|l| l.end_offset())
+            .unwrap_or_else(|| w.predicate().location().end_offset());
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    parts.push(Doc::Hardline);
+    parts.push(Doc::Text("end".into()));
+
+    Doc::Concat(parts)
+}
+
+fn format_until(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let u = node.as_until_node().unwrap();
+    let predicate = format_node(&u.predicate(), ctx);
+
+    // Postfix: `expr until cond`
+    if u.closing_loc().is_none() {
+        if let Some(stmts) = u.statements() {
+            return Doc::Concat(vec![
+                format_node(&stmts.as_node(), ctx),
+                Doc::Text(" until ".into()),
+                predicate,
+            ]);
+        }
+    }
+
+    let mut parts = vec![Doc::Text("until ".into()), predicate];
+
+    if let Some(stmts) = u.statements() {
+        let header_end = u
+            .do_keyword_loc()
+            .map(|l| l.end_offset())
+            .unwrap_or_else(|| u.predicate().location().end_offset());
+        let mut body_parts = Vec::new();
+        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        body_parts.push(format_node(&stmts.as_node(), ctx));
+        parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
+    }
+
+    parts.push(Doc::Hardline);
+    parts.push(Doc::Text("end".into()));
 
     Doc::Concat(parts)
 }
