@@ -79,7 +79,7 @@ impl Config {
         }
 
         let (mut config, start) = match parts[0] {
-            "rubocop" => (Self::rubocop(), 1),
+            "" | "rubocop" => (Self::rubocop(), 1),
             "standard" => (Self::standard(), 1),
             _ if parts[0].contains('=') => (Self::default(), 0),
             other => return Err(format!("unknown preset: {other}")),
@@ -369,4 +369,65 @@ pub enum TrailingComma {
 pub enum BlockDelimiters {
     Preserve,
     Semantic,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_preset_rubocop() {
+        let c = Config::parse("rubocop").unwrap();
+        assert_eq!(c.string_quotes, StringQuotes::Single);
+        assert_eq!(c.line_length, Some(120));
+        assert_eq!(c.argument_alignment, ArgumentAlignment::Aligned);
+    }
+
+    #[test]
+    fn parse_preset_standard() {
+        let c = Config::parse("standard").unwrap();
+        assert_eq!(c.string_quotes, StringQuotes::Double);
+        assert_eq!(c.line_length, None);
+        assert_eq!(c.trailing_comma, TrailingComma::Multiline);
+        assert_eq!(c.hash_braces, HashBraces::NoSpace);
+        assert_eq!(c.method_chain_dot, MethodChainDotStyle::Trailing);
+    }
+
+    #[test]
+    fn parse_override() {
+        let c = Config::parse("rubocop,line_length=80,string_quotes=double").unwrap();
+        assert_eq!(c.line_length, Some(80));
+        assert_eq!(c.string_quotes, StringQuotes::Double);
+        // Other fields remain rubocop defaults
+        assert_eq!(c.hash_braces, HashBraces::Space);
+    }
+
+    #[test]
+    fn parse_no_preset() {
+        let c = Config::parse("line_length=none").unwrap();
+        assert_eq!(c.line_length, None);
+        // Base is rubocop default
+        assert_eq!(c.string_quotes, StringQuotes::Single);
+    }
+
+    #[test]
+    fn parse_unknown_preset() {
+        assert!(Config::parse("unknown").is_err());
+    }
+
+    #[test]
+    fn parse_unknown_key() {
+        assert!(Config::parse("foo=bar").is_err());
+    }
+
+    #[test]
+    fn parse_bad_value() {
+        assert!(Config::parse("string_quotes=triple").is_err());
+    }
+
+    #[test]
+    fn parse_empty() {
+        let c = Config::parse("").unwrap();
+        assert_eq!(c.line_length, Some(120)); // default
+    }
 }

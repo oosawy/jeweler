@@ -199,9 +199,14 @@ mod tests {
     use super::*;
     use std::path::Path;
 
+    const FIXTURES_DIR: &str = "tests/fixtures";
+
     fn snapshot_test(fixture: &str) {
-        let config = Config::default();
-        let input_path = Path::new("fixtures").join(fixture);
+        snapshot_test_with_config(fixture, Config::default());
+    }
+
+    fn snapshot_test_with_config(fixture: &str, config: Config) {
+        let input_path = Path::new(FIXTURES_DIR).join(fixture);
         let expect_path = input_path.with_extension("rb.expect");
 
         let input = fs::read(&input_path)
@@ -216,133 +221,223 @@ mod tests {
         assert_eq!(output2, output, "idempotency failure for {fixture}");
     }
 
+    /// Format with a config and check idempotency only (no expect file).
+    fn idempotency_test(source: &str, config: &Config) {
+        let output = format_source(source.as_bytes(), config);
+        let output2 = format_source(output.as_bytes(), config);
+        assert_eq!(output2, output, "idempotency failure for source:\n{source}");
+    }
+
+    // -----------------------------------------------------------------------
+    // Default (RuboCop) snapshots
+    // -----------------------------------------------------------------------
+
     #[test]
     fn snapshot_sample() {
         snapshot_test("sample.rb");
     }
-
     #[test]
     fn snapshot_comments() {
         snapshot_test("comments.rb");
     }
-
     #[test]
     fn snapshot_block() {
         snapshot_test("block.rb");
     }
-
     #[test]
     fn snapshot_case_when() {
         snapshot_test("case_when.rb");
     }
-
     #[test]
     fn snapshot_unless() {
         snapshot_test("unless.rb");
     }
-
     #[test]
     fn snapshot_ternary() {
         snapshot_test("ternary.rb");
     }
-
     #[test]
     fn snapshot_method_chain() {
         snapshot_test("method_chain.rb");
     }
-
     #[test]
     fn snapshot_module() {
         snapshot_test("module.rb");
     }
-
     #[test]
     fn snapshot_singleton_class() {
         snapshot_test("singleton_class.rb");
     }
-
     #[test]
     fn snapshot_case_in() {
         snapshot_test("case_in.rb");
     }
-
     #[test]
     fn snapshot_begin_rescue() {
         snapshot_test("begin_rescue.rb");
     }
-
     #[test]
     fn snapshot_while_until() {
         snapshot_test("while_until.rb");
     }
-
     #[test]
     fn snapshot_for() {
         snapshot_test("for.rb");
     }
-
     #[test]
     fn snapshot_lambda() {
         snapshot_test("lambda.rb");
     }
-
     #[test]
     fn snapshot_ivar_write() {
         snapshot_test("ivar_write.rb");
     }
-
     #[test]
     fn snapshot_postfix_if() {
         snapshot_test("postfix_if.rb");
     }
-
     #[test]
     fn snapshot_trailing_comment() {
         snapshot_test("trailing_comment.rb");
     }
-
     #[test]
     fn snapshot_array_hash() {
         snapshot_test("array_hash.rb");
     }
-
     #[test]
     fn snapshot_literals() {
         snapshot_test("literals.rb");
     }
-
     #[test]
     fn snapshot_and_or() {
         snapshot_test("and_or.rb");
     }
-
     #[test]
     fn snapshot_control_flow() {
         snapshot_test("control_flow.rb");
     }
-
     #[test]
     fn snapshot_assignments() {
         snapshot_test("assignments.rb");
     }
-
     #[test]
     fn snapshot_layout_cops() {
         snapshot_test("layout_cops.rb");
     }
-
     #[test]
     fn snapshot_heredoc() {
         snapshot_test("heredoc.rb");
     }
-
     #[test]
     fn snapshot_misc_nodes() {
         snapshot_test("misc_nodes.rb");
     }
-
     #[test]
     fn snapshot_misc2() {
         snapshot_test("misc2.rb");
+    }
+
+    // -----------------------------------------------------------------------
+    // Config-specific idempotency tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn config_string_quotes_double() {
+        let config = Config::parse("standard").unwrap();
+        idempotency_test(r#"x = "hello"
+y = 'world'
+z = "has #{interpolation}"
+"#, &config);
+        let output = format_source(b"x = 'hello'", &config);
+        assert!(output.contains("\"hello\""), "should convert to double quotes");
+    }
+
+    #[test]
+    fn config_string_quotes_single() {
+        let config = Config::parse("rubocop").unwrap();
+        let output = format_source(b"x = \"hello\"", &config);
+        assert!(output.contains("'hello'"), "should convert to single quotes");
+    }
+
+    #[test]
+    fn config_trailing_comma_multiline() {
+        // Use line_length=40 to force multiline
+        let config = Config::parse("standard,line_length=40").unwrap();
+        idempotency_test("x = [1, 2, 3]\n", &config);
+        // Long array that forces multiline
+        let long = format!("x = [{}]\n", (1..=30).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
+        let output = format_source(long.as_bytes(), &config);
+        // In multiline mode, last element should have trailing comma
+        assert!(output.contains(",\n]"), "should have trailing comma before ]");
+    }
+
+    #[test]
+    fn config_hash_syntax_ruby19() {
+        let config = Config::parse("rubocop").unwrap();
+        let output = format_source(b"{ :foo => 1, :bar => 2 }", &config);
+        assert!(output.contains("foo: 1"), "should convert to ruby19 syntax");
+    }
+
+    #[test]
+    fn config_hash_syntax_rockets() {
+        let config = Config::parse("rubocop,hash_syntax=hash_rockets").unwrap();
+        let output = format_source(b"{ foo: 1, bar: 2 }", &config);
+        assert!(output.contains(":foo =>"), "should convert to hash rocket syntax");
+    }
+
+    #[test]
+    fn config_block_delimiters_semantic() {
+        let config = Config::parse("rubocop").unwrap();
+        // Single-expression do...end → braces
+        let output = format_source(b"items.each do |x| puts x end", &config);
+        assert!(output.contains("{ |x|"), "single-expr block should use braces");
+    }
+
+    #[test]
+    fn config_hash_braces_no_space() {
+        let config = Config::parse("standard").unwrap();
+        let output = format_source(b"{ a: 1 }", &config);
+        assert!(output.contains("{a: 1}"), "should have no space inside braces");
+    }
+
+    #[test]
+    fn config_frozen_string_literal() {
+        let config = Config::parse("rubocop,frozen_string_literal=always").unwrap();
+        let output = format_source(b"x = 1\n", &config);
+        assert!(output.starts_with("# frozen_string_literal: true\n"), "should insert magic comment");
+        // Idempotency
+        let output2 = format_source(output.as_bytes(), &config);
+        assert_eq!(output, output2, "should be idempotent with magic comment");
+    }
+
+    #[test]
+    fn config_line_length_none() {
+        let config = Config::parse("standard").unwrap();
+        let long = format!("foo({})\n", (1..=50).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
+        let output = format_source(long.as_bytes(), &config);
+        // With line_length=none, should stay on one line
+        let lines: Vec<_> = output.trim().lines().collect();
+        assert_eq!(lines.len(), 1, "should not break with no line length limit");
+    }
+
+    // -----------------------------------------------------------------------
+    // Fallback round-trip tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn fallback_unknown_nodes_idempotent() {
+        let config = Config::default();
+        // Regexp, symbols, integers — all fallback to source_text
+        idempotency_test("/regex/\n:symbol\n42\n3.14\n", &config);
+    }
+
+    #[test]
+    fn fallback_multiline_in_context() {
+        let config = Config::default();
+        // Unknown node inside indented context
+        idempotency_test(
+            "class Foo\n  PATTERN = /\n    foo\n    bar\n  /x\nend\n",
+            &config,
+        );
     }
 }
