@@ -349,14 +349,10 @@ fn main() {
     // Initialize tracing if --trace is specified.
     // _guard must live until main returns to flush the trace file.
     let _guard = opts.trace.as_ref().map(|path| {
-        let (chrome_layer, guard) = tracing_chrome::ChromeLayerBuilder::new()
-            .file(path)
-            .build();
+        let (chrome_layer, guard) = tracing_chrome::ChromeLayerBuilder::new().file(path).build();
         use tracing_subscriber::layer::SubscriberExt;
-        tracing::subscriber::set_global_default(
-            tracing_subscriber::registry().with(chrome_layer),
-        )
-        .expect("failed to set tracing subscriber");
+        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(chrome_layer))
+            .expect("failed to set tracing subscriber");
         guard
     });
 
@@ -518,19 +514,28 @@ mod tests {
     #[test]
     fn config_string_quotes_double() {
         let config = Config::parse("standard").unwrap();
-        idempotency_test(r#"x = "hello"
+        idempotency_test(
+            r#"x = "hello"
 y = 'world'
 z = "has #{interpolation}"
-"#, &config);
+"#,
+            &config,
+        );
         let output = format_source(b"x = 'hello'", &config).unwrap();
-        assert!(output.contains("\"hello\""), "should convert to double quotes");
+        assert!(
+            output.contains("\"hello\""),
+            "should convert to double quotes"
+        );
     }
 
     #[test]
     fn config_string_quotes_single() {
         let config = Config::parse("rubocop").unwrap();
         let output = format_source(b"x = \"hello\"", &config).unwrap();
-        assert!(output.contains("'hello'"), "should convert to single quotes");
+        assert!(
+            output.contains("'hello'"),
+            "should convert to single quotes"
+        );
     }
 
     #[test]
@@ -539,10 +544,19 @@ z = "has #{interpolation}"
         let config = Config::parse("standard,line_length=40").unwrap();
         idempotency_test("x = [1, 2, 3]\n", &config);
         // Long array that forces multiline
-        let long = format!("x = [{}]\n", (1..=30).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
+        let long = format!(
+            "x = [{}]\n",
+            (1..=30)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         let output = format_source(long.as_bytes(), &config).unwrap();
         // In multiline mode, last element should have trailing comma
-        assert!(output.contains(",\n]"), "should have trailing comma before ]");
+        assert!(
+            output.contains(",\n]"),
+            "should have trailing comma before ]"
+        );
     }
 
     #[test]
@@ -556,7 +570,10 @@ z = "has #{interpolation}"
     fn config_hash_syntax_rockets() {
         let config = Config::parse("rubocop,hash_syntax=hash_rockets").unwrap();
         let output = format_source(b"{ foo: 1, bar: 2 }", &config).unwrap();
-        assert!(output.contains(":foo =>"), "should convert to hash rocket syntax");
+        assert!(
+            output.contains(":foo =>"),
+            "should convert to hash rocket syntax"
+        );
     }
 
     #[test]
@@ -564,21 +581,30 @@ z = "has #{interpolation}"
         let config = Config::parse("rubocop").unwrap();
         // Single-expression do...end → braces
         let output = format_source(b"items.each do |x| puts x end", &config).unwrap();
-        assert!(output.contains("{ |x|"), "single-expr block should use braces");
+        assert!(
+            output.contains("{ |x|"),
+            "single-expr block should use braces"
+        );
     }
 
     #[test]
     fn config_hash_braces_no_space() {
         let config = Config::parse("standard").unwrap();
         let output = format_source(b"{ a: 1 }", &config).unwrap();
-        assert!(output.contains("{a: 1}"), "should have no space inside braces");
+        assert!(
+            output.contains("{a: 1}"),
+            "should have no space inside braces"
+        );
     }
 
     #[test]
     fn config_frozen_string_literal() {
         let config = Config::parse("rubocop,frozen_string_literal=always").unwrap();
         let output = format_source(b"x = 1\n", &config).unwrap();
-        assert!(output.starts_with("# frozen_string_literal: true\n"), "should insert magic comment");
+        assert!(
+            output.starts_with("# frozen_string_literal: true\n"),
+            "should insert magic comment"
+        );
         // Idempotency
         let output2 = format_source(output.as_bytes(), &config).unwrap();
         assert_eq!(output, output2, "should be idempotent with magic comment");
@@ -587,7 +613,13 @@ z = "has #{interpolation}"
     #[test]
     fn config_line_length_none() {
         let config = Config::parse("standard").unwrap();
-        let long = format!("foo({})\n", (1..=50).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
+        let long = format!(
+            "foo({})\n",
+            (1..=50)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         let output = format_source(long.as_bytes(), &config).unwrap();
         // With line_length=none, should stay on one line
         let lines: Vec<_> = output.trim().lines().collect();

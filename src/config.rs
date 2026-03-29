@@ -126,18 +126,17 @@ impl Config {
     }
 
     fn from_toml_file(path: &Path) -> Result<Self, String> {
-        let content =
-            std::fs::read_to_string(path).map_err(|e| format!("read error: {e}"))?;
-        let toml: TomlConfig =
-            toml::from_str(&content).map_err(|e| format!("parse error: {e}"))?;
+        let content = std::fs::read_to_string(path).map_err(|e| format!("read error: {e}"))?;
+        let toml: TomlConfig = toml::from_str(&content).map_err(|e| format!("parse error: {e}"))?;
         toml.into_config()
     }
 
     pub fn apply_option(&mut self, key: &str, val: &str) -> Result<(), String> {
         match key {
             "indent_width" => {
-                self.indent_width =
-                    val.parse().map_err(|_| format!("bad indent_width: {val}"))?;
+                self.indent_width = val
+                    .parse()
+                    .map_err(|_| format!("bad indent_width: {val}"))?;
             }
             "argument_alignment" => {
                 self.argument_alignment = match val {
@@ -163,10 +162,7 @@ impl Config {
             "line_length" => {
                 self.line_length = match val {
                     "none" | "off" => None,
-                    _ => Some(
-                        val.parse()
-                            .map_err(|_| format!("bad line_length: {val}"))?,
-                    ),
+                    _ => Some(val.parse().map_err(|_| format!("bad line_length: {val}"))?),
                 };
             }
             "string_quotes" => {

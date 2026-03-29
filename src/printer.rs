@@ -217,10 +217,7 @@ mod tests {
 
     #[test]
     fn measure_flat_break_parent_forces_break() {
-        let doc = Doc::Concat(vec![
-            Doc::Text("a".into()),
-            Doc::BreakParent,
-        ]);
+        let doc = Doc::Concat(vec![Doc::Text("a".into()), Doc::BreakParent]);
         assert!(measure_flat(&doc, 0, 120) > 120);
     }
 

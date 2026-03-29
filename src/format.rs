@@ -38,9 +38,10 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
             // frozen_string_literal magic comment
             if ctx.config.frozen_string_literal == FrozenStringLiteral::Always {
-                let already_has = ctx.comments.iter().any(|c| {
-                    c.text.contains("frozen_string_literal")
-                });
+                let already_has = ctx
+                    .comments
+                    .iter()
+                    .any(|c| c.text.contains("frozen_string_literal"));
                 if !already_has {
                     parts.push(Doc::Text("# frozen_string_literal: true".into()));
                     parts.push(Doc::Hardline);
@@ -242,9 +243,19 @@ fn format_body(
 ) {
     if let Some(body) = body {
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, header_end, body.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            header_end,
+            body.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&body, ctx));
-        emit_trailing_gap(&mut body_parts, body.location().end_offset(), end_kw_start, ctx);
+        emit_trailing_gap(
+            &mut body_parts,
+            body.location().end_offset(),
+            end_kw_start,
+            ctx,
+        );
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     } else {
         // No body — still emit comments (e.g. `class Foo; # TODO; end`)
@@ -334,7 +345,13 @@ fn format_def(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let mut parts = vec![Doc::Text(header)];
 
     if let Some(end_kw) = def.end_keyword_loc() {
-        format_body(&mut parts, def.body(), header_end, end_kw.start_offset(), ctx);
+        format_body(
+            &mut parts,
+            def.body(),
+            header_end,
+            end_kw.start_offset(),
+            ctx,
+        );
         parts.push(Doc::Hardline);
         parts.push(Doc::Text("end".into()));
     } else if let Some(body) = def.body() {
@@ -375,17 +392,12 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
     // Unary operators: !x, -x, ~x, +x, not x
     // Detected by: has receiver, no arguments, no call operator
-    if call.receiver().is_some()
-        && call.arguments().is_none()
-        && call.call_operator_loc().is_none()
+    if call.receiver().is_some() && call.arguments().is_none() && call.call_operator_loc().is_none()
     {
         let receiver = call.receiver().unwrap();
         let src = node.location().as_slice();
         if src.starts_with(b"not ") || src.starts_with(b"not(") {
-            return Doc::Concat(vec![
-                Doc::Text("not ".into()),
-                format_node(&receiver, ctx),
-            ]);
+            return Doc::Concat(vec![Doc::Text("not ".into()), format_node(&receiver, ctx)]);
         }
         let op_str = match name.as_str() {
             "-@" => "-",
@@ -393,20 +405,14 @@ fn format_call(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             _ => &name,
         };
         // Check if this is truly a prefix operator (operator before receiver in source)
-        if let Some(msg_loc) = call.message_loc() {
-            if msg_loc.start_offset() < receiver.location().start_offset() {
-                return Doc::Concat(vec![
-                    Doc::Text(op_str.into()),
-                    format_node(&receiver, ctx),
-                ]);
-            }
+        if let Some(msg_loc) = call.message_loc()
+            && msg_loc.start_offset() < receiver.location().start_offset()
+        {
+            return Doc::Concat(vec![Doc::Text(op_str.into()), format_node(&receiver, ctx)]);
         }
         // No message_loc unary (shouldn't happen but fallback)
         if call.message_loc().is_none() {
-            return Doc::Concat(vec![
-                Doc::Text(op_str.into()),
-                format_node(&receiver, ctx),
-            ]);
+            return Doc::Concat(vec![Doc::Text(op_str.into()), format_node(&receiver, ctx)]);
         }
     }
 
@@ -507,11 +513,7 @@ fn format_method_chain(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         let receiver = call.receiver().unwrap();
         let receiver_doc = collect_chain(&receiver, segments, ctx);
 
-        segments.push(ChainSegment {
-            op,
-            name,
-            call_doc,
-        });
+        segments.push(ChainSegment { op, name, call_doc });
 
         receiver_doc
     }
@@ -645,14 +647,12 @@ fn format_paren_args(arg_docs: &[Doc], call_width: usize, ctx: &FormatContext) -
     let inner = format_arg_list_with_trailing(arg_docs, tc);
 
     match ctx.config.argument_alignment {
-        ArgumentAlignment::Fixed => {
-            Doc::Group(Box::new(Doc::Concat(vec![
-                Doc::Text("(".into()),
-                Doc::Indent(Box::new(Doc::Concat(vec![Doc::Softline, inner]))),
-                Doc::Softline,
-                Doc::Text(")".into()),
-            ])))
-        }
+        ArgumentAlignment::Fixed => Doc::Group(Box::new(Doc::Concat(vec![
+            Doc::Text("(".into()),
+            Doc::Indent(Box::new(Doc::Concat(vec![Doc::Softline, inner]))),
+            Doc::Softline,
+            Doc::Text(")".into()),
+        ]))),
         ArgumentAlignment::Aligned => {
             // Align to column after "("
             let col = call_width + 1; // +1 for "("
@@ -698,7 +698,12 @@ fn format_case(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         if let Some(stmts) = else_clause.statements() {
             let else_kw_end = else_clause.else_keyword_loc().end_offset();
             let mut body_parts = Vec::new();
-            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            emit_gap(
+                &mut body_parts,
+                else_kw_end,
+                stmts.location().start_offset(),
+                ctx,
+            );
             body_parts.push(format_node(&stmts.as_node(), ctx));
             parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
         }
@@ -708,7 +713,12 @@ fn format_case(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .unwrap_or_else(|| else_clause.else_keyword_loc().end_offset());
     }
 
-    emit_gap(&mut parts, last_end, case.end_keyword_loc().start_offset(), ctx);
+    emit_gap(
+        &mut parts,
+        last_end,
+        case.end_keyword_loc().start_offset(),
+        ctx,
+    );
     parts.push(Doc::Text("end".into()));
 
     Doc::Concat(parts)
@@ -721,7 +731,11 @@ fn format_when(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     parts.push(Doc::Text("when ".into()));
 
     // when conditions (comma-separated)
-    let conds: Vec<Doc> = when.conditions().iter().map(|c| format_node(&c, ctx)).collect();
+    let conds: Vec<Doc> = when
+        .conditions()
+        .iter()
+        .map(|c| format_node(&c, ctx))
+        .collect();
     for (i, cond) in conds.into_iter().enumerate() {
         if i > 0 {
             parts.push(Doc::Text(", ".into()));
@@ -735,7 +749,12 @@ fn format_when(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .unwrap_or_else(|| when.conditions().last().unwrap().location().end_offset());
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            header_end,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -760,7 +779,12 @@ fn format_begin(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     if let Some(stmts) = begin.statements() {
         if has_begin_kw {
             let mut body_parts = Vec::new();
-            emit_gap(&mut body_parts, last_end, stmts.location().start_offset(), ctx);
+            emit_gap(
+                &mut body_parts,
+                last_end,
+                stmts.location().start_offset(),
+                ctx,
+            );
             body_parts.push(format_node(&stmts.as_node(), ctx));
             parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
         } else {
@@ -770,18 +794,33 @@ fn format_begin(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     }
 
     if let Some(rescue) = begin.rescue_clause() {
-        emit_gap(&mut parts, last_end, rescue.keyword_loc().start_offset(), ctx);
+        emit_gap(
+            &mut parts,
+            last_end,
+            rescue.keyword_loc().start_offset(),
+            ctx,
+        );
         parts.push(format_rescue(&rescue.as_node(), ctx));
         last_end = rescue.location().end_offset();
     }
 
     if let Some(else_clause) = begin.else_clause() {
-        emit_gap(&mut parts, last_end, else_clause.else_keyword_loc().start_offset(), ctx);
+        emit_gap(
+            &mut parts,
+            last_end,
+            else_clause.else_keyword_loc().start_offset(),
+            ctx,
+        );
         parts.push(Doc::Text("else".into()));
         if let Some(stmts) = else_clause.statements() {
             let else_kw_end = else_clause.else_keyword_loc().end_offset();
             let mut body_parts = Vec::new();
-            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            emit_gap(
+                &mut body_parts,
+                else_kw_end,
+                stmts.location().start_offset(),
+                ctx,
+            );
             body_parts.push(format_node(&stmts.as_node(), ctx));
             parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
         }
@@ -792,7 +831,12 @@ fn format_begin(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     }
 
     if let Some(ensure) = begin.ensure_clause() {
-        emit_gap(&mut parts, last_end, ensure.ensure_keyword_loc().start_offset(), ctx);
+        emit_gap(
+            &mut parts,
+            last_end,
+            ensure.ensure_keyword_loc().start_offset(),
+            ctx,
+        );
         parts.push(format_ensure(&ensure.as_node(), ctx));
         last_end = ensure
             .statements()
@@ -814,7 +858,11 @@ fn format_rescue(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
     parts.push(Doc::Text("rescue".into()));
 
-    let exceptions: Vec<Doc> = rescue.exceptions().iter().map(|e| format_node(&e, ctx)).collect();
+    let exceptions: Vec<Doc> = rescue
+        .exceptions()
+        .iter()
+        .map(|e| format_node(&e, ctx))
+        .collect();
     if !exceptions.is_empty() {
         parts.push(Doc::Text(" ".into()));
         for (i, exc) in exceptions.into_iter().enumerate() {
@@ -836,12 +884,19 @@ fn format_rescue(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .or_else(|| rescue.reference().map(|r| r.location().end_offset()))
             .unwrap_or_else(|| {
-                rescue.exceptions().last()
+                rescue
+                    .exceptions()
+                    .last()
                     .map(|e| e.location().end_offset())
                     .unwrap_or_else(|| rescue.keyword_loc().end_offset())
             });
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            header_end,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -852,7 +907,12 @@ fn format_rescue(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .statements()
             .map(|s| s.location().end_offset())
             .unwrap_or_else(|| rescue.keyword_loc().end_offset());
-        emit_gap(&mut parts, last_end, subsequent.keyword_loc().start_offset(), ctx);
+        emit_gap(
+            &mut parts,
+            last_end,
+            subsequent.keyword_loc().start_offset(),
+            ctx,
+        );
         parts.push(format_rescue(&subsequent.as_node(), ctx));
     }
 
@@ -866,7 +926,12 @@ fn format_ensure(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     if let Some(stmts) = ensure.statements() {
         let kw_end = ensure.ensure_keyword_loc().end_offset();
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, kw_end, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            kw_end,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -907,7 +972,12 @@ fn format_case_match(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         if let Some(stmts) = else_clause.statements() {
             let else_kw_end = else_clause.else_keyword_loc().end_offset();
             let mut body_parts = Vec::new();
-            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            emit_gap(
+                &mut body_parts,
+                else_kw_end,
+                stmts.location().start_offset(),
+                ctx,
+            );
             body_parts.push(format_node(&stmts.as_node(), ctx));
             parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
         }
@@ -917,7 +987,12 @@ fn format_case_match(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .unwrap_or_else(|| else_clause.else_keyword_loc().end_offset());
     }
 
-    emit_gap(&mut parts, last_end, case.end_keyword_loc().start_offset(), ctx);
+    emit_gap(
+        &mut parts,
+        last_end,
+        case.end_keyword_loc().start_offset(),
+        ctx,
+    );
     parts.push(Doc::Text("end".into()));
 
     Doc::Concat(parts)
@@ -936,7 +1011,12 @@ fn format_in(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .unwrap_or_else(|| in_node.pattern().location().end_offset());
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            header_end,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -1083,15 +1163,15 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     }
 
     // Postfix: `expr if cond`
-    if if_node.end_keyword_loc().is_none() {
-        if let Some(stmts) = if_node.statements() {
-            let predicate = format_node(&if_node.predicate(), ctx);
-            return Doc::Concat(vec![
-                format_node(&stmts.as_node(), ctx),
-                Doc::Text(" if ".into()),
-                predicate,
-            ]);
-        }
+    if if_node.end_keyword_loc().is_none()
+        && let Some(stmts) = if_node.statements()
+    {
+        let predicate = format_node(&if_node.predicate(), ctx);
+        return Doc::Concat(vec![
+            format_node(&stmts.as_node(), ctx),
+            Doc::Text(" if ".into()),
+            predicate,
+        ]);
     }
 
     let predicate = format_node(&if_node.predicate(), ctx);
@@ -1104,7 +1184,12 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .unwrap_or_else(|| if_node.predicate().location().end_offset());
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, gap_start, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            gap_start,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -1114,7 +1199,12 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .statements()
             .map(|s| s.location().end_offset())
             .unwrap_or_else(|| if_node.predicate().location().end_offset());
-        emit_gap(&mut parts, gap_from, subsequent.location().start_offset(), ctx);
+        emit_gap(
+            &mut parts,
+            gap_from,
+            subsequent.location().start_offset(),
+            ctx,
+        );
 
         match &subsequent {
             Node::ElseNode { .. } => {
@@ -1123,7 +1213,12 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
                 if let Some(stmts) = else_node.statements() {
                     let else_kw_end = else_node.else_keyword_loc().end_offset();
                     let mut body_parts = Vec::new();
-                    emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+                    emit_gap(
+                        &mut body_parts,
+                        else_kw_end,
+                        stmts.location().start_offset(),
+                        ctx,
+                    );
                     body_parts.push(format_node(&stmts.as_node(), ctx));
                     parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
                 }
@@ -1131,18 +1226,18 @@ fn format_if(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             Node::IfNode { .. } => {
                 let elsif = format_if(&subsequent, ctx);
                 if let Doc::Concat(mut inner) = elsif {
-                    if let Some(Doc::Text(t)) = inner.first_mut() {
-                        if t.starts_with("if ") {
-                            *t = format!("els{t}");
-                        }
+                    if let Some(Doc::Text(t)) = inner.first_mut()
+                        && t.starts_with("if ")
+                    {
+                        *t = format!("els{t}");
                     }
                     // Remove trailing "end" from elsif chain
-                    if let Some(Doc::Text(t)) = inner.last() {
-                        if t == "end" {
+                    if let Some(Doc::Text(t)) = inner.last()
+                        && t == "end"
+                    {
+                        inner.pop();
+                        if let Some(Doc::Hardline) = inner.last() {
                             inner.pop();
-                            if let Some(Doc::Hardline) = inner.last() {
-                                inner.pop();
-                            }
                         }
                     }
                     parts.push(Doc::Concat(inner));
@@ -1204,14 +1299,14 @@ fn format_unless(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let predicate = format_node(&unless.predicate(), ctx);
 
     // Postfix: `expr unless cond`
-    if unless.end_keyword_loc().is_none() {
-        if let Some(stmts) = unless.statements() {
-            return Doc::Concat(vec![
-                format_node(&stmts.as_node(), ctx),
-                Doc::Text(" unless ".into()),
-                predicate,
-            ]);
-        }
+    if unless.end_keyword_loc().is_none()
+        && let Some(stmts) = unless.statements()
+    {
+        return Doc::Concat(vec![
+            format_node(&stmts.as_node(), ctx),
+            Doc::Text(" unless ".into()),
+            predicate,
+        ]);
     }
 
     let mut parts = vec![Doc::Text("unless ".into()), predicate];
@@ -1222,7 +1317,12 @@ fn format_unless(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .unwrap_or_else(|| unless.predicate().location().end_offset());
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, gap_start, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            gap_start,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -1242,7 +1342,12 @@ fn format_unless(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         if let Some(stmts) = else_clause.statements() {
             let else_kw_end = else_clause.else_keyword_loc().end_offset();
             let mut body_parts = Vec::new();
-            emit_gap(&mut body_parts, else_kw_end, stmts.location().start_offset(), ctx);
+            emit_gap(
+                &mut body_parts,
+                else_kw_end,
+                stmts.location().start_offset(),
+                ctx,
+            );
             body_parts.push(format_node(&stmts.as_node(), ctx));
             parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
         }
@@ -1261,14 +1366,14 @@ fn format_while(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let predicate = format_node(&w.predicate(), ctx);
 
     // Postfix: `expr while cond` (no closing_loc)
-    if w.closing_loc().is_none() {
-        if let Some(stmts) = w.statements() {
-            return Doc::Concat(vec![
-                format_node(&stmts.as_node(), ctx),
-                Doc::Text(" while ".into()),
-                predicate,
-            ]);
-        }
+    if w.closing_loc().is_none()
+        && let Some(stmts) = w.statements()
+    {
+        return Doc::Concat(vec![
+            format_node(&stmts.as_node(), ctx),
+            Doc::Text(" while ".into()),
+            predicate,
+        ]);
     }
 
     let mut parts = vec![Doc::Text("while ".into()), predicate];
@@ -1279,7 +1384,12 @@ fn format_while(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .unwrap_or_else(|| w.predicate().location().end_offset());
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            header_end,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -1295,14 +1405,14 @@ fn format_until(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let predicate = format_node(&u.predicate(), ctx);
 
     // Postfix: `expr until cond`
-    if u.closing_loc().is_none() {
-        if let Some(stmts) = u.statements() {
-            return Doc::Concat(vec![
-                format_node(&stmts.as_node(), ctx),
-                Doc::Text(" until ".into()),
-                predicate,
-            ]);
-        }
+    if u.closing_loc().is_none()
+        && let Some(stmts) = u.statements()
+    {
+        return Doc::Concat(vec![
+            format_node(&stmts.as_node(), ctx),
+            Doc::Text(" until ".into()),
+            predicate,
+        ]);
     }
 
     let mut parts = vec![Doc::Text("until ".into()), predicate];
@@ -1313,7 +1423,12 @@ fn format_until(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .unwrap_or_else(|| u.predicate().location().end_offset());
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            header_end,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -1364,7 +1479,11 @@ fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
     // No brackets: implicit array (e.g. RHS of multi-assign)
     if array.opening_loc().is_none() {
-        let elements: Vec<Doc> = array.elements().iter().map(|e| format_node(&e, ctx)).collect();
+        let elements: Vec<Doc> = array
+            .elements()
+            .iter()
+            .map(|e| format_node(&e, ctx))
+            .collect();
         return Doc::Group(Box::new(format_arg_list(&elements)));
     }
 
@@ -1374,14 +1493,20 @@ fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         .map(|l| String::from_utf8_lossy(l.as_slice()).into_owned())
         .unwrap_or_default();
 
-    let elements: Vec<Doc> = array.elements().iter().map(|e| format_node(&e, ctx)).collect();
+    let elements: Vec<Doc> = array
+        .elements()
+        .iter()
+        .map(|e| format_node(&e, ctx))
+        .collect();
     if elements.is_empty() {
         return Doc::Text(format!("{opening}{closing}"));
     }
 
     // %w, %i, %W, %I: space-separated word/symbol arrays
-    let is_word_array = opening.starts_with("%w") || opening.starts_with("%W")
-        || opening.starts_with("%i") || opening.starts_with("%I");
+    let is_word_array = opening.starts_with("%w")
+        || opening.starts_with("%W")
+        || opening.starts_with("%i")
+        || opening.starts_with("%I");
 
     let inner = if is_word_array {
         format_space_separated_list(&elements)
@@ -1392,10 +1517,7 @@ fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     Doc::Concat(vec![
         Doc::Text(opening),
         Doc::Group(Box::new(Doc::Concat(vec![
-            Doc::Indent(Box::new(Doc::Concat(vec![
-                Doc::Softline,
-                inner,
-            ]))),
+            Doc::Indent(Box::new(Doc::Concat(vec![Doc::Softline, inner]))),
             Doc::Softline,
         ]))),
         Doc::Text(closing),
@@ -1404,7 +1526,11 @@ fn format_array(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
 fn format_hash(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let hash = node.as_hash_node().unwrap();
-    let elements: Vec<Doc> = hash.elements().iter().map(|e| format_node(&e, ctx)).collect();
+    let elements: Vec<Doc> = hash
+        .elements()
+        .iter()
+        .map(|e| format_node(&e, ctx))
+        .collect();
 
     if elements.is_empty() {
         return Doc::Text("{}".into());
@@ -1417,10 +1543,7 @@ fn format_hash(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     Doc::Concat(vec![
         Doc::Text("{".into()),
         Doc::Group(Box::new(Doc::Concat(vec![
-            Doc::Indent(Box::new(Doc::Concat(vec![
-                sep.clone(),
-                inner,
-            ]))),
+            Doc::Indent(Box::new(Doc::Concat(vec![sep.clone(), inner]))),
             sep,
         ]))),
         Doc::Text("}".into()),
@@ -1444,17 +1567,15 @@ fn format_assoc(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         }
         HashSyntax::Ruby19 => {
             // Convert :key => value to key: value (only for simple symbol keys)
-            if has_rocket {
-                if let Some(sym) = key_node.as_symbol_node() {
-                    let name = String::from_utf8_lossy(sym.unescaped());
-                    // Only convert if the symbol name is a valid identifier
-                    if is_valid_identifier(&name) {
-                        return Doc::Concat(vec![
-                            Doc::Text(format!("{name}:")),
-                            Doc::Text(" ".into()),
-                            value,
-                        ]);
-                    }
+            if has_rocket && let Some(sym) = key_node.as_symbol_node() {
+                let name = String::from_utf8_lossy(sym.unescaped());
+                // Only convert if the symbol name is a valid identifier
+                if is_valid_identifier(&name) {
+                    return Doc::Concat(vec![
+                        Doc::Text(format!("{name}:")),
+                        Doc::Text(" ".into()),
+                        value,
+                    ]);
                 }
             }
             let key = format_node(&key_node, ctx);
@@ -1466,15 +1587,13 @@ fn format_assoc(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         }
         HashSyntax::HashRockets => {
             // Convert key: value to :key => value
-            if !has_rocket {
-                if let Some(sym) = key_node.as_symbol_node() {
-                    let name = String::from_utf8_lossy(sym.unescaped());
-                    return Doc::Concat(vec![
-                        Doc::Text(format!(":{name}")),
-                        Doc::Text(" => ".into()),
-                        value,
-                    ]);
-                }
+            if !has_rocket && let Some(sym) = key_node.as_symbol_node() {
+                let name = String::from_utf8_lossy(sym.unescaped());
+                return Doc::Concat(vec![
+                    Doc::Text(format!(":{name}")),
+                    Doc::Text(" => ".into()),
+                    value,
+                ]);
             }
             let key = format_node(&key_node, ctx);
             if has_rocket {
@@ -1513,11 +1632,14 @@ fn format_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         return Doc::Concat(vec![
             Doc::Text(opening),
             Doc::BreakParent,
-            Doc::Align(0, Box::new(Doc::Concat(vec![
-                Doc::Hardline,
-                Doc::Text(content),
-                Doc::Text(closing.trim_end_matches('\n').to_string()),
-            ]))),
+            Doc::Align(
+                0,
+                Box::new(Doc::Concat(vec![
+                    Doc::Hardline,
+                    Doc::Text(content),
+                    Doc::Text(closing.trim_end_matches('\n').to_string()),
+                ])),
+            ),
         ]);
     }
 
@@ -1681,7 +1803,11 @@ fn format_keyword_with_args(node: &Node<'_>, keyword: &str, ctx: &FormatContext)
 
     let mut parts = vec![Doc::Text(keyword.into())];
     if let Some(args) = args {
-        let arg_docs: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, ctx)).collect();
+        let arg_docs: Vec<Doc> = args
+            .arguments()
+            .iter()
+            .map(|a| format_node(&a, ctx))
+            .collect();
         parts.push(Doc::Text(" ".into()));
         parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
     }
@@ -1693,7 +1819,11 @@ fn format_yield(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let mut parts = vec![Doc::Text("yield".into())];
 
     if let Some(args) = y.arguments() {
-        let arg_docs: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, ctx)).collect();
+        let arg_docs: Vec<Doc> = args
+            .arguments()
+            .iter()
+            .map(|a| format_node(&a, ctx))
+            .collect();
         if y.lparen_loc().is_some() {
             parts.push(Doc::Text("(".into()));
             parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
@@ -1714,7 +1844,11 @@ fn format_super(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let mut parts = vec![Doc::Text("super".into())];
 
     if let Some(args) = s.arguments() {
-        let arg_docs: Vec<Doc> = args.arguments().iter().map(|a| format_node(&a, ctx)).collect();
+        let arg_docs: Vec<Doc> = args
+            .arguments()
+            .iter()
+            .map(|a| format_node(&a, ctx))
+            .collect();
         if s.lparen_loc().is_some() {
             parts.push(Doc::Text("(".into()));
             parts.push(Doc::Group(Box::new(format_arg_list(&arg_docs))));
@@ -1771,10 +1905,7 @@ fn format_for(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let index = source_text(&f.index());
     let collection = format_node(&f.collection(), ctx);
 
-    let mut parts = vec![
-        Doc::Text(format!("for {index} in ")),
-        collection,
-    ];
+    let mut parts = vec![Doc::Text(format!("for {index} in ")), collection];
 
     if let Some(stmts) = f.statements() {
         let header_end = f
@@ -1782,7 +1913,12 @@ fn format_for(node: &Node<'_>, ctx: &FormatContext) -> Doc {
             .map(|l| l.end_offset())
             .unwrap_or_else(|| f.collection().location().end_offset());
         let mut body_parts = Vec::new();
-        emit_gap(&mut body_parts, header_end, stmts.location().start_offset(), ctx);
+        emit_gap(
+            &mut body_parts,
+            header_end,
+            stmts.location().start_offset(),
+            ctx,
+        );
         body_parts.push(format_node(&stmts.as_node(), ctx));
         parts.push(Doc::Indent(Box::new(Doc::Concat(body_parts))));
     }
@@ -1812,42 +1948,140 @@ fn format_compound_assign(node: &Node<'_>, ctx: &FormatContext) -> Doc {
 
 fn extract_compound_assign_name_loc<'a>(node: &Node<'a>) -> Option<ruby_prism::Location<'a>> {
     match node {
-        Node::LocalVariableOrWriteNode { .. } => Some(node.as_local_variable_or_write_node().unwrap().name_loc()),
-        Node::LocalVariableAndWriteNode { .. } => Some(node.as_local_variable_and_write_node().unwrap().name_loc()),
-        Node::LocalVariableOperatorWriteNode { .. } => Some(node.as_local_variable_operator_write_node().unwrap().name_loc()),
-        Node::InstanceVariableOrWriteNode { .. } => Some(node.as_instance_variable_or_write_node().unwrap().name_loc()),
-        Node::InstanceVariableAndWriteNode { .. } => Some(node.as_instance_variable_and_write_node().unwrap().name_loc()),
-        Node::InstanceVariableOperatorWriteNode { .. } => Some(node.as_instance_variable_operator_write_node().unwrap().name_loc()),
-        Node::ClassVariableOrWriteNode { .. } => Some(node.as_class_variable_or_write_node().unwrap().name_loc()),
-        Node::ClassVariableAndWriteNode { .. } => Some(node.as_class_variable_and_write_node().unwrap().name_loc()),
-        Node::ClassVariableOperatorWriteNode { .. } => Some(node.as_class_variable_operator_write_node().unwrap().name_loc()),
-        Node::GlobalVariableOrWriteNode { .. } => Some(node.as_global_variable_or_write_node().unwrap().name_loc()),
-        Node::GlobalVariableAndWriteNode { .. } => Some(node.as_global_variable_and_write_node().unwrap().name_loc()),
-        Node::GlobalVariableOperatorWriteNode { .. } => Some(node.as_global_variable_operator_write_node().unwrap().name_loc()),
-        Node::ConstantOperatorWriteNode { .. } => Some(node.as_constant_operator_write_node().unwrap().name_loc()),
-        Node::ConstantOrWriteNode { .. } => Some(node.as_constant_or_write_node().unwrap().name_loc()),
-        Node::ConstantAndWriteNode { .. } => Some(node.as_constant_and_write_node().unwrap().name_loc()),
+        Node::LocalVariableOrWriteNode { .. } => {
+            Some(node.as_local_variable_or_write_node().unwrap().name_loc())
+        }
+        Node::LocalVariableAndWriteNode { .. } => {
+            Some(node.as_local_variable_and_write_node().unwrap().name_loc())
+        }
+        Node::LocalVariableOperatorWriteNode { .. } => Some(
+            node.as_local_variable_operator_write_node()
+                .unwrap()
+                .name_loc(),
+        ),
+        Node::InstanceVariableOrWriteNode { .. } => Some(
+            node.as_instance_variable_or_write_node()
+                .unwrap()
+                .name_loc(),
+        ),
+        Node::InstanceVariableAndWriteNode { .. } => Some(
+            node.as_instance_variable_and_write_node()
+                .unwrap()
+                .name_loc(),
+        ),
+        Node::InstanceVariableOperatorWriteNode { .. } => Some(
+            node.as_instance_variable_operator_write_node()
+                .unwrap()
+                .name_loc(),
+        ),
+        Node::ClassVariableOrWriteNode { .. } => {
+            Some(node.as_class_variable_or_write_node().unwrap().name_loc())
+        }
+        Node::ClassVariableAndWriteNode { .. } => {
+            Some(node.as_class_variable_and_write_node().unwrap().name_loc())
+        }
+        Node::ClassVariableOperatorWriteNode { .. } => Some(
+            node.as_class_variable_operator_write_node()
+                .unwrap()
+                .name_loc(),
+        ),
+        Node::GlobalVariableOrWriteNode { .. } => {
+            Some(node.as_global_variable_or_write_node().unwrap().name_loc())
+        }
+        Node::GlobalVariableAndWriteNode { .. } => {
+            Some(node.as_global_variable_and_write_node().unwrap().name_loc())
+        }
+        Node::GlobalVariableOperatorWriteNode { .. } => Some(
+            node.as_global_variable_operator_write_node()
+                .unwrap()
+                .name_loc(),
+        ),
+        Node::ConstantOperatorWriteNode { .. } => {
+            Some(node.as_constant_operator_write_node().unwrap().name_loc())
+        }
+        Node::ConstantOrWriteNode { .. } => {
+            Some(node.as_constant_or_write_node().unwrap().name_loc())
+        }
+        Node::ConstantAndWriteNode { .. } => {
+            Some(node.as_constant_and_write_node().unwrap().name_loc())
+        }
         _ => None,
     }
 }
 
 fn extract_compound_assign_op_loc<'a>(node: &Node<'a>) -> Option<ruby_prism::Location<'a>> {
     match node {
-        Node::LocalVariableOrWriteNode { .. } => Some(node.as_local_variable_or_write_node().unwrap().operator_loc()),
-        Node::LocalVariableAndWriteNode { .. } => Some(node.as_local_variable_and_write_node().unwrap().operator_loc()),
-        Node::LocalVariableOperatorWriteNode { .. } => Some(node.as_local_variable_operator_write_node().unwrap().binary_operator_loc()),
-        Node::InstanceVariableOrWriteNode { .. } => Some(node.as_instance_variable_or_write_node().unwrap().operator_loc()),
-        Node::InstanceVariableAndWriteNode { .. } => Some(node.as_instance_variable_and_write_node().unwrap().operator_loc()),
-        Node::InstanceVariableOperatorWriteNode { .. } => Some(node.as_instance_variable_operator_write_node().unwrap().binary_operator_loc()),
-        Node::ClassVariableOrWriteNode { .. } => Some(node.as_class_variable_or_write_node().unwrap().operator_loc()),
-        Node::ClassVariableAndWriteNode { .. } => Some(node.as_class_variable_and_write_node().unwrap().operator_loc()),
-        Node::ClassVariableOperatorWriteNode { .. } => Some(node.as_class_variable_operator_write_node().unwrap().binary_operator_loc()),
-        Node::GlobalVariableOrWriteNode { .. } => Some(node.as_global_variable_or_write_node().unwrap().operator_loc()),
-        Node::GlobalVariableAndWriteNode { .. } => Some(node.as_global_variable_and_write_node().unwrap().operator_loc()),
-        Node::GlobalVariableOperatorWriteNode { .. } => Some(node.as_global_variable_operator_write_node().unwrap().binary_operator_loc()),
-        Node::ConstantOperatorWriteNode { .. } => Some(node.as_constant_operator_write_node().unwrap().binary_operator_loc()),
-        Node::ConstantOrWriteNode { .. } => Some(node.as_constant_or_write_node().unwrap().operator_loc()),
-        Node::ConstantAndWriteNode { .. } => Some(node.as_constant_and_write_node().unwrap().operator_loc()),
+        Node::LocalVariableOrWriteNode { .. } => Some(
+            node.as_local_variable_or_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::LocalVariableAndWriteNode { .. } => Some(
+            node.as_local_variable_and_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::LocalVariableOperatorWriteNode { .. } => Some(
+            node.as_local_variable_operator_write_node()
+                .unwrap()
+                .binary_operator_loc(),
+        ),
+        Node::InstanceVariableOrWriteNode { .. } => Some(
+            node.as_instance_variable_or_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::InstanceVariableAndWriteNode { .. } => Some(
+            node.as_instance_variable_and_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::InstanceVariableOperatorWriteNode { .. } => Some(
+            node.as_instance_variable_operator_write_node()
+                .unwrap()
+                .binary_operator_loc(),
+        ),
+        Node::ClassVariableOrWriteNode { .. } => Some(
+            node.as_class_variable_or_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::ClassVariableAndWriteNode { .. } => Some(
+            node.as_class_variable_and_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::ClassVariableOperatorWriteNode { .. } => Some(
+            node.as_class_variable_operator_write_node()
+                .unwrap()
+                .binary_operator_loc(),
+        ),
+        Node::GlobalVariableOrWriteNode { .. } => Some(
+            node.as_global_variable_or_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::GlobalVariableAndWriteNode { .. } => Some(
+            node.as_global_variable_and_write_node()
+                .unwrap()
+                .operator_loc(),
+        ),
+        Node::GlobalVariableOperatorWriteNode { .. } => Some(
+            node.as_global_variable_operator_write_node()
+                .unwrap()
+                .binary_operator_loc(),
+        ),
+        Node::ConstantOperatorWriteNode { .. } => Some(
+            node.as_constant_operator_write_node()
+                .unwrap()
+                .binary_operator_loc(),
+        ),
+        Node::ConstantOrWriteNode { .. } => {
+            Some(node.as_constant_or_write_node().unwrap().operator_loc())
+        }
+        Node::ConstantAndWriteNode { .. } => {
+            Some(node.as_constant_and_write_node().unwrap().operator_loc())
+        }
         _ => None,
     }
 }
@@ -1860,42 +2094,48 @@ fn extract_compound_assign_value<'a>(node: &Node<'a>) -> Option<Node<'a>> {
         Node::LocalVariableAndWriteNode { .. } => {
             Some(node.as_local_variable_and_write_node().unwrap().value())
         }
-        Node::LocalVariableOperatorWriteNode { .. } => {
-            Some(node.as_local_variable_operator_write_node().unwrap().value())
-        }
+        Node::LocalVariableOperatorWriteNode { .. } => Some(
+            node.as_local_variable_operator_write_node()
+                .unwrap()
+                .value(),
+        ),
         Node::InstanceVariableOrWriteNode { .. } => {
             Some(node.as_instance_variable_or_write_node().unwrap().value())
         }
         Node::InstanceVariableAndWriteNode { .. } => {
             Some(node.as_instance_variable_and_write_node().unwrap().value())
         }
-        Node::InstanceVariableOperatorWriteNode { .. } => {
-            Some(node.as_instance_variable_operator_write_node().unwrap().value())
-        }
+        Node::InstanceVariableOperatorWriteNode { .. } => Some(
+            node.as_instance_variable_operator_write_node()
+                .unwrap()
+                .value(),
+        ),
         Node::ClassVariableOrWriteNode { .. } => {
             Some(node.as_class_variable_or_write_node().unwrap().value())
         }
         Node::ClassVariableAndWriteNode { .. } => {
             Some(node.as_class_variable_and_write_node().unwrap().value())
         }
-        Node::ClassVariableOperatorWriteNode { .. } => {
-            Some(node.as_class_variable_operator_write_node().unwrap().value())
-        }
+        Node::ClassVariableOperatorWriteNode { .. } => Some(
+            node.as_class_variable_operator_write_node()
+                .unwrap()
+                .value(),
+        ),
         Node::GlobalVariableOrWriteNode { .. } => {
             Some(node.as_global_variable_or_write_node().unwrap().value())
         }
         Node::GlobalVariableAndWriteNode { .. } => {
             Some(node.as_global_variable_and_write_node().unwrap().value())
         }
-        Node::GlobalVariableOperatorWriteNode { .. } => {
-            Some(node.as_global_variable_operator_write_node().unwrap().value())
-        }
+        Node::GlobalVariableOperatorWriteNode { .. } => Some(
+            node.as_global_variable_operator_write_node()
+                .unwrap()
+                .value(),
+        ),
         Node::ConstantOperatorWriteNode { .. } => {
             Some(node.as_constant_operator_write_node().unwrap().value())
         }
-        Node::ConstantOrWriteNode { .. } => {
-            Some(node.as_constant_or_write_node().unwrap().value())
-        }
+        Node::ConstantOrWriteNode { .. } => Some(node.as_constant_or_write_node().unwrap().value()),
         Node::ConstantAndWriteNode { .. } => {
             Some(node.as_constant_and_write_node().unwrap().value())
         }
