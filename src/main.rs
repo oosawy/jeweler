@@ -30,9 +30,22 @@ fn format_source(source: &[u8], config: &Config) -> String {
 }
 
 fn main() {
-    let config = Config::default();
-    let path = std::env::args().nth(1).expect("Usage: jeweler <file.rb>");
-    let source = fs::read(&path).expect("Failed to read file");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    let (config, path) = if args.len() >= 3 && args[0] == "-C" {
+        let config = Config::parse(&args[1]).unwrap_or_else(|e| {
+            eprintln!("bad -C value: {e}");
+            std::process::exit(1);
+        });
+        (config, &args[2])
+    } else if args.len() == 1 {
+        (Config::default(), &args[0])
+    } else {
+        eprintln!("Usage: jeweler [-C config] <file.rb>");
+        std::process::exit(1);
+    };
+
+    let source = fs::read(path).expect("Failed to read file");
 
     let parsed = ruby_prism::parse(&source);
     for error in parsed.errors() {
