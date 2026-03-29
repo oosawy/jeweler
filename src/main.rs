@@ -335,4 +335,9 @@ mod tests {
     fn snapshot_heredoc() {
         snapshot_test("heredoc.rb");
     }
+
+    #[test]
+    fn snapshot_misc_nodes() {
+        snapshot_test("misc_nodes.rb");
+    }
 }

@@ -99,6 +99,30 @@ pub fn format_node(node: &Node<'_>, ctx: &FormatContext) -> Doc {
         Node::YieldNode { .. } => format_yield(node, ctx),
         Node::SuperNode { .. } => format_super(node, ctx),
         Node::RescueModifierNode { .. } => format_rescue_modifier(node, ctx),
+        // Compound assignments: ||=, &&=, +=, etc.
+        Node::LocalVariableOrWriteNode { .. }
+        | Node::LocalVariableAndWriteNode { .. }
+        | Node::LocalVariableOperatorWriteNode { .. }
+        | Node::InstanceVariableOrWriteNode { .. }
+        | Node::InstanceVariableAndWriteNode { .. }
+        | Node::InstanceVariableOperatorWriteNode { .. }
+        | Node::ClassVariableOrWriteNode { .. }
+        | Node::ClassVariableAndWriteNode { .. }
+        | Node::ClassVariableOperatorWriteNode { .. }
+        | Node::GlobalVariableOrWriteNode { .. }
+        | Node::GlobalVariableAndWriteNode { .. }
+        | Node::GlobalVariableOperatorWriteNode { .. }
+        | Node::ConstantOperatorWriteNode { .. }
+        | Node::ConstantOrWriteNode { .. }
+        | Node::ConstantAndWriteNode { .. } => format_compound_assign(node, ctx),
+        // defined?
+        Node::DefinedNode { .. } => format_defined(node, ctx),
+        // retry
+        Node::RetryNode { .. } => Doc::Text("retry".into()),
+        // Constant path: Foo::Bar::Baz
+        Node::ConstantPathNode { .. } => format_constant_path(node, ctx),
+        // Splat: *args, **kwargs, &block
+        Node::SplatNode { .. } | Node::AssocSplatNode { .. } => format_splat(node, ctx),
         _ => Doc::Text(source_text(node)),
     }
 }
@@ -1707,4 +1731,157 @@ fn format_for(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     parts.push(Doc::Text("end".into()));
 
     Doc::Concat(parts)
+}
+
+fn format_compound_assign(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let value_node = extract_compound_assign_value(node);
+    let name_loc = extract_compound_assign_name_loc(node);
+    let op_loc = extract_compound_assign_op_loc(node);
+
+    if let (Some(value), Some(name_loc), Some(op_loc)) = (value_node, name_loc, op_loc) {
+        let name = String::from_utf8_lossy(name_loc.as_slice()).into_owned();
+        let op = String::from_utf8_lossy(op_loc.as_slice()).into_owned();
+        Doc::Concat(vec![
+            Doc::Text(format!("{name} {op} ")),
+            format_node(&value, ctx),
+        ])
+    } else {
+        Doc::Text(source_text(node))
+    }
+}
+
+fn extract_compound_assign_name_loc<'a>(node: &Node<'a>) -> Option<ruby_prism::Location<'a>> {
+    match node {
+        Node::LocalVariableOrWriteNode { .. } => Some(node.as_local_variable_or_write_node().unwrap().name_loc()),
+        Node::LocalVariableAndWriteNode { .. } => Some(node.as_local_variable_and_write_node().unwrap().name_loc()),
+        Node::LocalVariableOperatorWriteNode { .. } => Some(node.as_local_variable_operator_write_node().unwrap().name_loc()),
+        Node::InstanceVariableOrWriteNode { .. } => Some(node.as_instance_variable_or_write_node().unwrap().name_loc()),
+        Node::InstanceVariableAndWriteNode { .. } => Some(node.as_instance_variable_and_write_node().unwrap().name_loc()),
+        Node::InstanceVariableOperatorWriteNode { .. } => Some(node.as_instance_variable_operator_write_node().unwrap().name_loc()),
+        Node::ClassVariableOrWriteNode { .. } => Some(node.as_class_variable_or_write_node().unwrap().name_loc()),
+        Node::ClassVariableAndWriteNode { .. } => Some(node.as_class_variable_and_write_node().unwrap().name_loc()),
+        Node::ClassVariableOperatorWriteNode { .. } => Some(node.as_class_variable_operator_write_node().unwrap().name_loc()),
+        Node::GlobalVariableOrWriteNode { .. } => Some(node.as_global_variable_or_write_node().unwrap().name_loc()),
+        Node::GlobalVariableAndWriteNode { .. } => Some(node.as_global_variable_and_write_node().unwrap().name_loc()),
+        Node::GlobalVariableOperatorWriteNode { .. } => Some(node.as_global_variable_operator_write_node().unwrap().name_loc()),
+        Node::ConstantOperatorWriteNode { .. } => Some(node.as_constant_operator_write_node().unwrap().name_loc()),
+        Node::ConstantOrWriteNode { .. } => Some(node.as_constant_or_write_node().unwrap().name_loc()),
+        Node::ConstantAndWriteNode { .. } => Some(node.as_constant_and_write_node().unwrap().name_loc()),
+        _ => None,
+    }
+}
+
+fn extract_compound_assign_op_loc<'a>(node: &Node<'a>) -> Option<ruby_prism::Location<'a>> {
+    match node {
+        Node::LocalVariableOrWriteNode { .. } => Some(node.as_local_variable_or_write_node().unwrap().operator_loc()),
+        Node::LocalVariableAndWriteNode { .. } => Some(node.as_local_variable_and_write_node().unwrap().operator_loc()),
+        Node::LocalVariableOperatorWriteNode { .. } => Some(node.as_local_variable_operator_write_node().unwrap().binary_operator_loc()),
+        Node::InstanceVariableOrWriteNode { .. } => Some(node.as_instance_variable_or_write_node().unwrap().operator_loc()),
+        Node::InstanceVariableAndWriteNode { .. } => Some(node.as_instance_variable_and_write_node().unwrap().operator_loc()),
+        Node::InstanceVariableOperatorWriteNode { .. } => Some(node.as_instance_variable_operator_write_node().unwrap().binary_operator_loc()),
+        Node::ClassVariableOrWriteNode { .. } => Some(node.as_class_variable_or_write_node().unwrap().operator_loc()),
+        Node::ClassVariableAndWriteNode { .. } => Some(node.as_class_variable_and_write_node().unwrap().operator_loc()),
+        Node::ClassVariableOperatorWriteNode { .. } => Some(node.as_class_variable_operator_write_node().unwrap().binary_operator_loc()),
+        Node::GlobalVariableOrWriteNode { .. } => Some(node.as_global_variable_or_write_node().unwrap().operator_loc()),
+        Node::GlobalVariableAndWriteNode { .. } => Some(node.as_global_variable_and_write_node().unwrap().operator_loc()),
+        Node::GlobalVariableOperatorWriteNode { .. } => Some(node.as_global_variable_operator_write_node().unwrap().binary_operator_loc()),
+        Node::ConstantOperatorWriteNode { .. } => Some(node.as_constant_operator_write_node().unwrap().binary_operator_loc()),
+        Node::ConstantOrWriteNode { .. } => Some(node.as_constant_or_write_node().unwrap().operator_loc()),
+        Node::ConstantAndWriteNode { .. } => Some(node.as_constant_and_write_node().unwrap().operator_loc()),
+        _ => None,
+    }
+}
+
+fn extract_compound_assign_value<'a>(node: &Node<'a>) -> Option<Node<'a>> {
+    match node {
+        Node::LocalVariableOrWriteNode { .. } => {
+            Some(node.as_local_variable_or_write_node().unwrap().value())
+        }
+        Node::LocalVariableAndWriteNode { .. } => {
+            Some(node.as_local_variable_and_write_node().unwrap().value())
+        }
+        Node::LocalVariableOperatorWriteNode { .. } => {
+            Some(node.as_local_variable_operator_write_node().unwrap().value())
+        }
+        Node::InstanceVariableOrWriteNode { .. } => {
+            Some(node.as_instance_variable_or_write_node().unwrap().value())
+        }
+        Node::InstanceVariableAndWriteNode { .. } => {
+            Some(node.as_instance_variable_and_write_node().unwrap().value())
+        }
+        Node::InstanceVariableOperatorWriteNode { .. } => {
+            Some(node.as_instance_variable_operator_write_node().unwrap().value())
+        }
+        Node::ClassVariableOrWriteNode { .. } => {
+            Some(node.as_class_variable_or_write_node().unwrap().value())
+        }
+        Node::ClassVariableAndWriteNode { .. } => {
+            Some(node.as_class_variable_and_write_node().unwrap().value())
+        }
+        Node::ClassVariableOperatorWriteNode { .. } => {
+            Some(node.as_class_variable_operator_write_node().unwrap().value())
+        }
+        Node::GlobalVariableOrWriteNode { .. } => {
+            Some(node.as_global_variable_or_write_node().unwrap().value())
+        }
+        Node::GlobalVariableAndWriteNode { .. } => {
+            Some(node.as_global_variable_and_write_node().unwrap().value())
+        }
+        Node::GlobalVariableOperatorWriteNode { .. } => {
+            Some(node.as_global_variable_operator_write_node().unwrap().value())
+        }
+        Node::ConstantOperatorWriteNode { .. } => {
+            Some(node.as_constant_operator_write_node().unwrap().value())
+        }
+        Node::ConstantOrWriteNode { .. } => {
+            Some(node.as_constant_or_write_node().unwrap().value())
+        }
+        Node::ConstantAndWriteNode { .. } => {
+            Some(node.as_constant_and_write_node().unwrap().value())
+        }
+        _ => None,
+    }
+}
+
+fn format_defined(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    let defined = node.as_defined_node().unwrap();
+    Doc::Concat(vec![
+        Doc::Text("defined?(".into()),
+        format_node(&defined.value(), ctx),
+        Doc::Text(")".into()),
+    ])
+}
+
+fn format_constant_path(node: &Node<'_>, _ctx: &FormatContext) -> Doc {
+    let cp = node.as_constant_path_node().unwrap();
+    let mut parts = Vec::new();
+    if let Some(parent) = cp.parent() {
+        parts.push(Doc::Text(source_text(&parent)));
+    }
+    parts.push(Doc::Text("::".into()));
+    let name = String::from_utf8_lossy(cp.name_loc().as_slice()).into_owned();
+    parts.push(Doc::Text(name));
+    Doc::Concat(parts)
+}
+
+fn format_splat(node: &Node<'_>, ctx: &FormatContext) -> Doc {
+    match node {
+        Node::SplatNode { .. } => {
+            let splat = node.as_splat_node().unwrap();
+            if let Some(expr) = splat.expression() {
+                Doc::Concat(vec![Doc::Text("*".into()), format_node(&expr, ctx)])
+            } else {
+                Doc::Text("*".into())
+            }
+        }
+        Node::AssocSplatNode { .. } => {
+            let splat = node.as_assoc_splat_node().unwrap();
+            if let Some(expr) = splat.value() {
+                Doc::Concat(vec![Doc::Text("**".into()), format_node(&expr, ctx)])
+            } else {
+                Doc::Text("**".into())
+            }
+        }
+        _ => Doc::Text(source_text(node)),
+    }
 }
