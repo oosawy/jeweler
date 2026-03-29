@@ -11,6 +11,8 @@ pub enum Doc {
         flat: Box<Doc>,
         break_: Box<Doc>,
     },
+    /// Forces the enclosing Group into break mode. Emits nothing.
+    BreakParent,
     Group(Box<Doc>),
     Indent(Box<Doc>),
     /// Indent to an absolute column position.

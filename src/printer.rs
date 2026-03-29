@@ -62,6 +62,9 @@ pub fn print(doc: &Doc, config: &Config) -> String {
                     pos = cmd.indent;
                 }
             }
+            Doc::BreakParent => {
+                // No-op at print time; forces break via measure_flat
+            }
             Doc::IfBreak { flat, break_ } => {
                 let chosen = if cmd.mode == Mode::Flat { flat } else { break_ };
                 cmds.push(PrintCommand {
@@ -144,7 +147,7 @@ fn measure_flat(doc: &Doc, start: usize, line_length: usize) -> usize {
             Doc::Softline => {
                 // zero width in flat mode
             }
-            Doc::Hardline => {
+            Doc::Hardline | Doc::BreakParent => {
                 return line_length + 1;
             }
             Doc::IfBreak { flat, .. } => {

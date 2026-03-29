@@ -330,4 +330,9 @@ mod tests {
     fn snapshot_layout_cops() {
         snapshot_test("layout_cops.rb");
     }
+
+    #[test]
+    fn snapshot_heredoc() {
+        snapshot_test("heredoc.rb");
+    }
 }

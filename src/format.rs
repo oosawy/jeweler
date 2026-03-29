@@ -1414,11 +1414,30 @@ fn is_valid_identifier(s: &str) -> bool {
 fn format_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let string = node.as_string_node().unwrap();
 
-    // Only handle regular quoted strings (not heredocs, %q, etc.)
     let Some(opening_loc) = string.opening_loc() else {
         return Doc::Text(source_text(node));
     };
     let opening = String::from_utf8_lossy(opening_loc.as_slice()).into_owned();
+
+    // Heredoc: preserve content, force surrounding Group to break
+    if opening.starts_with("<<") {
+        let content = String::from_utf8_lossy(string.content_loc().as_slice()).into_owned();
+        let closing = string
+            .closing_loc()
+            .map(|l| String::from_utf8_lossy(l.as_slice()).into_owned())
+            .unwrap_or_default();
+        return Doc::Concat(vec![
+            Doc::Text(opening),
+            Doc::BreakParent,
+            Doc::Align(0, Box::new(Doc::Concat(vec![
+                Doc::Hardline,
+                Doc::Text(content),
+                Doc::Text(closing.trim_end().to_string()),
+            ]))),
+        ]);
+    }
+
+    // Only handle regular quoted strings (not %q, etc.)
     if opening != "\"" && opening != "'" {
         return Doc::Text(source_text(node));
     }
@@ -1479,6 +1498,29 @@ fn has_special_escapes(content: &str) -> bool {
 
 fn format_interpolated_string(node: &Node<'_>, ctx: &FormatContext) -> Doc {
     let interp = node.as_interpolated_string_node().unwrap();
+
+    // Heredoc: preserve content, force surrounding Group to break
+    if let Some(opening) = interp.opening_loc() {
+        let opening_str = String::from_utf8_lossy(opening.as_slice()).into_owned();
+        if opening_str.starts_with("<<") {
+            let mut content_parts = vec![Doc::Hardline];
+            for part in &interp.parts() {
+                content_parts.push(Doc::Text(source_text(&part)));
+            }
+            if let Some(closing) = interp.closing_loc() {
+                content_parts.push(Doc::Text(
+                    String::from_utf8_lossy(closing.as_slice())
+                        .trim_end()
+                        .to_string(),
+                ));
+            }
+            return Doc::Concat(vec![
+                Doc::Text(opening_str),
+                Doc::BreakParent,
+                Doc::Align(0, Box::new(Doc::Concat(content_parts))),
+            ]);
+        }
+    }
 
     let mut parts = Vec::new();
     if let Some(opening) = interp.opening_loc() {
