@@ -577,7 +577,7 @@ fn measure_doc_width(docs: &[Doc]) -> usize {
     let mut w = 0;
     for d in docs {
         match d {
-            Doc::Text(s) => w += UnicodeWidthStr::width(s.as_str()),
+            Doc::Text(s) => w += if s.is_ascii() { s.len() } else { UnicodeWidthStr::width(s.as_str()) },
             Doc::Concat(inner) => w += measure_doc_width(inner),
             _ => {}
         }

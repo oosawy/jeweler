@@ -3,6 +3,18 @@ use unicode_width::UnicodeWidthStr;
 use crate::config::Config;
 use crate::ir::Doc;
 
+/// Fast display-width calculation.
+/// ASCII strings (the common case for Ruby source) use O(1) `len()`;
+/// non-ASCII falls back to the full Unicode width table.
+#[inline]
+fn display_width(s: &str) -> usize {
+    if s.is_ascii() {
+        s.len()
+    } else {
+        UnicodeWidthStr::width(s)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Flat,
@@ -32,7 +44,7 @@ pub fn print(doc: &Doc, config: &Config) -> String {
         match cmd.doc {
             Doc::Text(s) => {
                 out.push_str(s);
-                pos += s.width();
+                pos += display_width(s);
             }
             Doc::Hardline => {
                 out.push('\n');
@@ -139,7 +151,7 @@ fn measure_flat(doc: &Doc, start: usize, line_length: usize) -> usize {
     while let Some(d) = stack.pop() {
         match d {
             Doc::Text(s) => {
-                pos += s.width();
+                pos += display_width(s);
                 if pos > line_length {
                     return pos;
                 }
